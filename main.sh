@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+readonly APP_NAME="ShellDB"
+readonly APP_VERSION="0.1.0"
+readonly APP_PROMPT="$APP_NAME ❯ "
+
+# Load application modules
+source "$SCRIPT_DIR/engine/database.sh"
+source "$SCRIPT_DIR/menus/main_menu.sh"
+
+# Handle CTRL+C
+trap 'printf "\nGoodbye!\n"; exit 0' INT
+
+# Start application
+main_menu
