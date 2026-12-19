@@ -5,8 +5,8 @@
 # Expectations come from the rule written at the top of lib/validate.sh,
 # not from watching what the code happens to do.
 #
-# Requires these constants from lib/validate.sh:
-#   VALIDATE_OK, VALIDATE_EMPTY, VALIDATE_TOO_LONG,
+# Requires these constants from lib/errors.sh:
+#   OK, VALIDATE_EMPTY, VALIDATE_TOO_LONG,
 #   VALIDATE_BAD_CHAR, VALIDATE_BAD_FIRST_CHAR
 
 # An undefined constant must fail loudly instead of silently becoming "".
@@ -17,6 +17,7 @@ TESTS_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname -- "$TESTS_DIR")"
 
 source "$TESTS_DIR/helpers.sh"
+source "$ROOT_DIR/lib/errors.sh"
 source "$ROOT_DIR/lib/validate.sh"
 
 # expect_name CODE NAME
@@ -44,14 +45,14 @@ name_200="$(repeat_char a 200)"
 name_64_bad_tail="$(repeat_char a 63)-"
 
 test_section "Accepted names"
-expect_name "$VALIDATE_OK" "employees"
-expect_name "$VALIDATE_OK" "Company" # uppercase is allowed by the current rule
-expect_name "$VALIDATE_OK" "_tmp"
-expect_name "$VALIDATE_OK" "_"
-expect_name "$VALIDATE_OK" "a"
-expect_name "$VALIDATE_OK" "db_2"
-expect_name "$VALIDATE_OK" "a1"
-expect_name "$VALIDATE_OK" "$name_63" # exactly at the limit
+expect_name "$OK" "employees"
+expect_name "$OK" "Company" # uppercase is allowed by the current rule
+expect_name "$OK" "_tmp"
+expect_name "$OK" "_"
+expect_name "$OK" "a"
+expect_name "$OK" "db_2"
+expect_name "$OK" "a1"
+expect_name "$OK" "$name_63" # exactly at the limit
 
 test_section "Empty"
 expect_name "$VALIDATE_EMPTY" ""
