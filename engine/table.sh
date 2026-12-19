@@ -205,3 +205,33 @@ insert_row() {
         ]
     ' "${values[@]}"
 }
+
+# select_rows TABLE [COLUMN VALUE]
+# Print TABLE as TSV: a header line of column names, then one line per row
+# in column order. With COLUMN and VALUE, print only rows where COLUMN
+# equals VALUE, compared as COLUMN's type (so for an int, "007" matches 7).
+# jq's @tsv escapes tabs and newlines inside values.
+select_rows() {
+  local table=${1:-}
+  local column=${2:-}
+  local value=${3:-}
+  local file type=""
+
+  table_exists "$table" || return $?
+  file=$(table_file "$table")
+
+  if [[ $# -ge 2 ]]; then
+    type=$(jq -r --arg c "$column" '.columns[] | select(.name == $c) | .type' "$file")
+    [[ -n "$type" ]] || return "$ROW_UNKNOWN_COLUMN"
+    validate_value "$type" "$value" || return $?
+  fi
+
+  jq -r --arg c "$column" --arg v "$value" --arg t "$type" '
+      (.columns | map(.name)) as $names
+      | ($v | if $t == "int" then tonumber else . end) as $want
+      | ($names | @tsv),
+        (.rows[]
+         | select($t == "" or .[$c] == $want)
+         | [.[$names[]]] | @tsv)
+    ' "$file"
+}

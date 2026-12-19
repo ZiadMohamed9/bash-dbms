@@ -95,6 +95,18 @@ assert_status "$TABLE_DOES_NOT_EXIST" "missing table" insert_row orders 1
 assert_equals "$(jq '.rows | length' "$SHELLDB_DIR/shop/users.json")" "3" \
   "rejected inserts add nothing"
 
+test_section "select_rows"
+# users now holds: 1 "Mohamed Mostafa" 30, 2 "" 25, 7 Sara 22
+assert_equals "$(select_rows users)" \
+  $'id\tname\tage\n1\tMohamed Mostafa\t30\n2\t\t25\n7\tSara\t22' "all rows, in column order"
+assert_equals "$(select_rows users id 007)" $'id\tname\tage\n7\tSara\t22' "where on an int column"
+assert_equals "$(select_rows users name "Mohamed Mostafa")" \
+  $'id\tname\tage\n1\tMohamed Mostafa\t30' "where on a string column"
+assert_equals "$(select_rows users name nobody)" $'id\tname\tage' "no match prints only the header"
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column" select_rows users email x
+assert_status "$ROW_BAD_INT" "text filter on an int column" select_rows users age old
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" select_rows orders
+
 disconnect_db
 
 test_summary

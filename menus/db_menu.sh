@@ -214,6 +214,66 @@ handle_insert_row() {
   fi
 }
 
+# handle_select_rows
+# Pick a table, optionally a column and a value to filter on, then show the
+# matching rows as a boxed table. CTRL+D cancels.
+handle_select_rows() {
+  local table column value line type="" names=""
+  local status=0
+  local -a columns rows
+
+  choose_table || return 0
+  table=$CHOSEN_TABLE
+
+  mapfile -t columns < <(table_columns "$table")
+  for line in "${columns[@]}"; do
+    names+="${names:+, }${line%%$'\t'*}"
+  done
+
+  printf "\nColumns: %s\n" "$names"
+
+  while true; do
+    read -rp "Filter by column (ENTER for all rows) ❯ " column || { print_cancelled; return 0; }
+    [[ -z "$column" ]] && break
+
+    type=""
+    for line in "${columns[@]}"; do
+      [[ "${line%%$'\t'*}" == "$column" ]] && type=${line#*$'\t'}
+    done
+
+    [[ -n "$type" ]] && break
+    print_error "$ROW_UNKNOWN_COLUMN" Column
+  done
+
+  if [[ -n "$column" ]]; then
+    while true; do
+      read -rp "$column ($type) = " value || { print_cancelled; return 0; }
+
+      status=0
+      validate_value "$type" "$value" || status=$?
+      [[ "$status" -eq "$OK" ]] && break
+      print_error "$status" Column
+    done
+  fi
+
+  if [[ -n "$column" ]]; then
+    mapfile -t rows < <(select_rows "$table" "$column" "$value")
+  else
+    mapfile -t rows < <(select_rows "$table")
+  fi
+
+  # rows[0] is the header; an empty array means select_rows failed.
+  if [[ "${#rows[@]}" -eq 0 ]]; then
+    print_error "$TABLE_DOES_NOT_EXIST" Table
+  elif [[ "${#rows[@]}" -eq 1 ]]; then
+    printf "\n  No rows found.\n\n"
+  else
+    printf "\n"
+    printf '%s\n' "${rows[@]}" | print_rows
+    printf "\n%d row(s).\n\n" "$((${#rows[@]} - 1))"
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -246,7 +306,8 @@ db_menu() {
     2) handle_list_tables ;;
     3) handle_drop_table ;;
     4) handle_insert_row ;;
-    [5-7])
+    5) handle_select_rows ;;
+    [6-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;

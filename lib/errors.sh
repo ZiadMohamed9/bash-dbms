@@ -41,6 +41,7 @@ readonly ROW_VALUE_COUNT=40
 readonly ROW_BAD_INT=41
 readonly ROW_EMPTY_KEY=42
 readonly ROW_DUPLICATE_KEY=43
+readonly ROW_UNKNOWN_COLUMN=44
 
 # error_message CODE [SUBJECT]
 # Print a human-readable message for CODE, without decoration, so each
@@ -72,6 +73,7 @@ error_message() {
   "$ROW_BAD_INT") printf 'Enter a whole number (up to 15 digits).' ;;
   "$ROW_EMPTY_KEY") printf 'The primary key cannot be empty.' ;;
   "$ROW_DUPLICATE_KEY") printf 'A row with this primary key already exists.' ;;
+  "$ROW_UNKNOWN_COLUMN") printf 'No such column.' ;;
   *) printf 'Unexpected error (code %s).' "$code" ;;
   esac
 }
