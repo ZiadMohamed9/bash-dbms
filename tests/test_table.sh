@@ -68,6 +68,13 @@ touch "$SHELLDB_DIR/shop/notes.txt"
 
 assert_equals "$(list_tables)" $'orders\nusers' "lists only tables, sorted"
 
+test_section "drop_table"
+assert_status "$OK" "drop orders" drop_table orders
+assert_status 0 "orders file is gone" test ! -e "$SHELLDB_DIR/shop/orders.json"
+assert_equals "$(list_tables)" "users" "other tables are kept"
+assert_status "$TABLE_DOES_NOT_EXIST" "drop orders again" drop_table orders
+assert_status "$VALIDATE_BAD_CHAR" "path traversal" drop_table "../shop"
+
 disconnect_db
 
 test_summary

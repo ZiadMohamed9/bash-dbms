@@ -132,6 +132,34 @@ handle_list_tables() {
   printf "\n%d table(s) found.\n\n" "${#tables[@]}"
 }
 
+# handle_drop_table
+# Pick a table, confirm, then delete it.
+handle_drop_table() {
+  local table answer
+  local status=0
+
+  choose_table || return 0
+  table=$CHOSEN_TABLE
+
+  if ! read -rp "Delete table '$table' and all its rows? This cannot be undone. [y/N] ❯ " answer; then
+    print_cancelled
+    return 0
+  fi
+
+  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    print_cancelled
+    return 0
+  fi
+
+  drop_table "$table" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Table '%s' dropped.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -162,7 +190,8 @@ db_menu() {
     case "$option" in
     1) handle_create_table ;;
     2) handle_list_tables ;;
-    [3-7])
+    3) handle_drop_table ;;
+    [4-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;

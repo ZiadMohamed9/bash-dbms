@@ -118,3 +118,15 @@ list_tables() {
     printf '%s\n' "${name%.json}"
   done
 }
+
+# drop_table TABLE
+# Delete TABLE and all its rows from the connected database.
+drop_table() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  rm -f -- "$(table_file "$table")" || return "$TABLE_DROP_FAILED"
+
+  return "$OK"
+}

@@ -33,6 +33,7 @@ readonly TABLE_DOES_NOT_EXIST=31
 readonly TABLE_NO_COLUMNS=32
 readonly TABLE_BAD_TYPE=33
 readonly TABLE_DUPLICATE_COLUMN=34
+readonly TABLE_DROP_FAILED=35
 
 # error_message CODE [SUBJECT]
 # Print a human-readable message for CODE, without decoration, so each
@@ -59,6 +60,7 @@ error_message() {
   "$TABLE_NO_COLUMNS") printf 'A table needs at least one column.' ;;
   "$TABLE_BAD_TYPE") printf 'Column type must be int or string.' ;;
   "$TABLE_DUPLICATE_COLUMN") printf 'Column names must be unique.' ;;
+  "$TABLE_DROP_FAILED") printf 'Failed to drop table.' ;;
   *) printf 'Unexpected error (code %s).' "$code" ;;
   esac
 }
