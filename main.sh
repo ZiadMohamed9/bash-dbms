@@ -15,6 +15,7 @@ readonly APP_PROMPT="$APP_NAME ❯ "
 source "$SCRIPT_DIR/lib/errors.sh"
 source "$SCRIPT_DIR/lib/validate.sh"
 source "$SCRIPT_DIR/engine/database.sh"
+source "$SCRIPT_DIR/menus/db_menu.sh"
 source "$SCRIPT_DIR/menus/main_menu.sh"
 
 # Handle CTRL+C

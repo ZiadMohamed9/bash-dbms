@@ -24,6 +24,7 @@ readonly VALIDATE_BAD_FIRST_CHAR=13
 # Database operations
 readonly DB_ALREADY_EXISTS=20
 readonly DB_DOES_NOT_EXIST=21
+readonly DB_DROP_FAILED=22
 
 # error_message CODE [SUBJECT]
 # Print a human-readable message for CODE, without decoration, so each
@@ -43,6 +44,7 @@ error_message() {
   "$VALIDATE_BAD_FIRST_CHAR") printf '%s name must start with a letter or underscore.' "$subject" ;;
   "$DB_ALREADY_EXISTS") printf 'Database already exists.' ;;
   "$DB_DOES_NOT_EXIST") printf 'Database does not exist.' ;;
+  "$DB_DROP_FAILED") printf 'Failed to drop database.' ;;
   *) printf 'Unexpected error (code %s).' "$code" ;;
   esac
 }
