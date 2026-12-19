@@ -48,4 +48,35 @@ touch "$SHELLDB_DIR/notes.txt" "$SHELLDB_DIR/db10/records.txt"
 # Exact match: also proves stray and nested files are left out.
 assert_equals "$(list_dbs)" $'db10\ndb20\ndb30' "lists only databases"
 
+test_section "connect_db"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/db1"
+
+assert_equals "$CURRENT_DB" "" "not connected at start"
+# Called directly (not in $( )) so CURRENT_DB is set in this shell.
+assert_status "$OK" "connect db1" connect_db "db1"
+assert_equals "$CURRENT_DB" "db1" "CURRENT_DB is db1"
+assert_status "$DB_DOES_NOT_EXIST" "connect to missing db" connect_db "db2"
+assert_equals "$CURRENT_DB" "db1" "failed connect keeps the connection"
+assert_status "$VALIDATE_BAD_CHAR" "path traversal" connect_db "../.."
+assert_status "$OK" "disconnect" disconnect_db
+assert_equals "$CURRENT_DB" "" "CURRENT_DB is cleared"
+
+connect_db "db1"
+assert_status "$OK" "drop the connected db" drop_db "db1"
+assert_equals "$CURRENT_DB" "" "dropping the connected db disconnects"
+
+test_section "drop_db"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/db1" "$SHELLDB_DIR/db2"
+touch "$SHELLDB_DIR/db1/users.json" # a non-empty database must go too
+
+assert_status "$OK" "drop db1" drop_db "db1"
+assert_status 0 "db1 directory is gone" test ! -e "$SHELLDB_DIR/db1"
+assert_status 0 "other databases are untouched" test -d "$SHELLDB_DIR/db2"
+assert_status "$DB_DOES_NOT_EXIST" "drop db1 again" drop_db "db1"
+assert_status "$VALIDATE_EMPTY" "empty name" drop_db ""
+assert_status "$VALIDATE_BAD_CHAR" "path traversal" drop_db "../.."
+assert_status 0 "root dir survives a rejected name" test -d "$SHELLDB_DIR/db2"
+
 test_summary

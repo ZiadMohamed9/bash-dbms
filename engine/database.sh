@@ -7,6 +7,9 @@ if [[ ! -d "$SHELLDB_DIR" ]]; then
   mkdir "$SHELLDB_DIR"
 fi
 
+# Name of the database the user is connected to; empty when none.
+CURRENT_DB=""
+
 # db_exists DB_NAME
 # Check if this database exists.
 # The name is validated first, so a path such as "../.." is rejected
@@ -46,12 +49,38 @@ list_dbs() {
   done
 }
 
+# connect_db DB_NAME
+# Make DB_NAME the current database. Sets CURRENT_DB, so call it directly,
+# not inside $( ). On failure CURRENT_DB keeps its previous value.
 connect_db() {
-  # TODO
-  true
+  local db_name=${1:-}
+
+  db_exists "$db_name" || return $?
+
+  CURRENT_DB="$db_name"
 }
 
+# disconnect_db
+# Forget the current database.
+disconnect_db() {
+  CURRENT_DB=""
+
+  return "$OK"
+}
+
+# drop_db DB_NAME
+# Delete a database directory and everything in it.
+# db_exists validates the name first, so DB_NAME is never empty or a path
+# like "..", which keeps the `rm -r` below inside SHELLDB_DIR.
 drop_db() {
-  # TODO
-  true
+  local db_name=${1:-}
+
+  db_exists "$db_name" || return $?
+
+  rm -rf -- "${SHELLDB_DIR:?}/${db_name:?}" || return "$DB_DROP_FAILED"
+
+  # Never stay connected to a database that no longer exists.
+  [[ "$CURRENT_DB" == "$db_name" ]] && CURRENT_DB=""
+
+  return "$OK"
 }
