@@ -47,11 +47,13 @@ handle_list_dbs() {
 # choose_db
 # Show the numbered databases and let the user pick one by number.
 # Sets CHOSEN_DB on success. Returns 1 when there is nothing to choose
-# or the user backs out (0 or CTRL+D), so callers can simply
+# or the user backs out (ENTER or CTRL+D), so callers can simply
 # `choose_db || return 0`.
 choose_db() {
   local -a databases
   local i option
+
+  CHOSEN_DB="" # never hand back a choice from an earlier call
 
   mapfile -t databases < <(list_dbs)
 
@@ -72,11 +74,9 @@ choose_db() {
   printf "\nEnter the number of the database to select it, or press ENTER to cancel.\n"
 
   while true; do
-    read -rp "$APP_PROMPT" option || return 0
-
-    if [[ -z "$option" ]]; then
+    if ! read -rp "$APP_PROMPT" option || [[ -z "$option" ]]; then
       printf "\n"
-      return 0
+      return 1
     fi
 
     if [[ "$option" =~ ^[1-9][0-9]*$ ]] && ((option >= 1 && option <= ${#databases[@]})); then
