@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 
-set -euo pipefail
+# No `set -e`: in an interactive menu, any command that returns non-zero
+# (a failed read on CTRL+D, a missing TTY for `clear`, ...) would kill the
+# app silently. Handlers check return codes themselves instead.
+set -uo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 

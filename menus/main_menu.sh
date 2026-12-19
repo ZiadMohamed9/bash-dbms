@@ -4,7 +4,11 @@ handle_create_db() {
   local new_db
   local status=0
 
-  read -rp "New Database Name ❯ " new_db
+  # CTRL+D at this prompt: go back to the menu instead of crashing.
+  if ! read -rp "New Database Name ❯ " new_db; then
+    printf "\n"
+    return 0
+  fi
 
   create_db "$new_db" || status=$?
 
