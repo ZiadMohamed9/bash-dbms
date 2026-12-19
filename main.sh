@@ -9,6 +9,8 @@ readonly APP_VERSION="0.1.0"
 readonly APP_PROMPT="$APP_NAME ❯ "
 
 # Load application modules
+source "$SCRIPT_DIR/lib/errors.sh"
+source "$SCRIPT_DIR/lib/validate.sh"
 source "$SCRIPT_DIR/engine/database.sh"
 source "$SCRIPT_DIR/menus/main_menu.sh"
 

@@ -20,3 +20,7 @@ readonly VALIDATE_EMPTY=10
 readonly VALIDATE_TOO_LONG=11
 readonly VALIDATE_BAD_CHAR=12
 readonly VALIDATE_BAD_FIRST_CHAR=13
+
+# Database operations
+readonly DB_ALREADY_EXISTS=20
+readonly DB_DOES_NOT_EXIST=21
