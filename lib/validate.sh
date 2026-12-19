@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
 
 #
-# Validates a database name.
+# Validates a name: database, table, or column. All three follow the same
+# rules, and each name becomes part of a file path or a JSON key.
 #
 # Return codes (defined in lib/errors.sh):
-#   OK                      - Valid database name
-#   VALIDATE_EMPTY          - Empty database name
-#   VALIDATE_TOO_LONG       - Database name exceeds 63 characters
+#   OK                      - Valid name
+#   VALIDATE_EMPTY          - Empty name
+#   VALIDATE_TOO_LONG       - Name exceeds 63 characters
 #   VALIDATE_BAD_CHAR       - Invalid characters (only letters, digits, and underscores allowed)
 #   VALIDATE_BAD_FIRST_CHAR - Invalid first character (must be a letter or underscore)
 #
 
-validate_db_name() {
-  local db_name=${1:-}
+validate_name() {
+  local name=${1:-}
 
   # Check if empty
-  [[ -z "$db_name" ]] && return "$VALIDATE_EMPTY"
+  [[ -z "$name" ]] && return "$VALIDATE_EMPTY"
 
   # Check if length exceeds 63 characters
-  [[ "${#db_name}" -gt 63 ]] && return "$VALIDATE_TOO_LONG"
+  [[ "${#name}" -gt 63 ]] && return "$VALIDATE_TOO_LONG"
 
   # Check for invalid characters (ASCII-only).
   # Use a subshell to avoid changing the shell's global locale.
   (
     export LC_ALL=C
-    [[ "$db_name" =~ [^a-zA-Z0-9_] ]]
+    [[ "$name" =~ [^a-zA-Z0-9_] ]]
   ) && return "$VALIDATE_BAD_CHAR"
 
   # Check first character
-  [[ ! "$db_name" =~ ^[a-zA-Z_] ]] && return "$VALIDATE_BAD_FIRST_CHAR"
+  [[ ! "$name" =~ ^[a-zA-Z_] ]] && return "$VALIDATE_BAD_FIRST_CHAR"
 
   # The name is valid
   return "$OK"

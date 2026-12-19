@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Tests for validate_db_name (lib/validate.sh).
+# Tests for validate_name (lib/validate.sh).
 #
 # Expectations come from the rule written at the top of lib/validate.sh,
 # not from watching what the code happens to do. One case per kind of
@@ -23,7 +23,7 @@ source "$ROOT_DIR/lib/validate.sh"
 expect_name() {
   local label
   printf -v label '%q' "$2"
-  assert_status "$1" "$label" validate_db_name "$2"
+  assert_status "$1" "$label" validate_name "$2"
 }
 
 name_63=$(printf 'a%.0s' {1..63})
@@ -37,7 +37,7 @@ expect_name "$OK" "$name_63" # exactly at the limit
 
 test_section "Empty"
 expect_name "$VALIDATE_EMPTY" ""
-assert_status "$VALIDATE_EMPTY" "no argument at all" validate_db_name
+assert_status "$VALIDATE_EMPTY" "no argument at all" validate_name
 
 test_section "Too long"
 expect_name "$VALIDATE_TOO_LONG" "${name_63}a" # one over the limit

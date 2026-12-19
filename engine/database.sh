@@ -18,7 +18,7 @@ CURRENT_DB=""
 db_exists() {
   local db_name=${1:-}
 
-  validate_db_name "$db_name" || return $?
+  validate_name "$db_name" || return $?
 
   [[ -d "$SHELLDB_DIR/$db_name" ]] && return 0
 
@@ -30,7 +30,7 @@ db_exists() {
 create_db() {
   local db_name=${1:-}
 
-  validate_db_name "$db_name" || return $?
+  validate_name "$db_name" || return $?
   db_exists "$db_name" && return "$DB_ALREADY_EXISTS"
 
   mkdir "$SHELLDB_DIR/$db_name" && return 0
