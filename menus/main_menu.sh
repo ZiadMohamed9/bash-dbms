@@ -51,41 +51,13 @@ handle_list_dbs() {
 # `choose_db || return 0`.
 choose_db() {
   local -a databases
-  local i option
 
   CHOSEN_DB="" # never hand back a choice from an earlier call
 
   mapfile -t databases < <(list_dbs)
+  choose_item database "${databases[@]}" || return 1
 
-  if [[ "${#databases[@]}" -eq 0 ]]; then
-    printf "\n  ✗ No databases found.\n\n"
-    return 1
-  fi
-
-  printf "\nAvailable databases\n\n"
-  {
-    printf "  #\tDatabase Name\n"
-
-    for ((i = 0; i < ${#databases[@]}; i++)); do
-      printf "  %d\t%s\n" "$((i + 1))" "${databases[i]}"
-    done
-  } | column -t -s $'\t'
-
-  printf "\nEnter the number of the database to select it, or press ENTER to cancel.\n"
-
-  while true; do
-    if ! read -rp "$APP_PROMPT" option || [[ -z "$option" ]]; then
-      printf "\n"
-      return 1
-    fi
-
-    if [[ "$option" =~ ^[1-9][0-9]*$ ]] && ((option >= 1 && option <= ${#databases[@]})); then
-      CHOSEN_DB="${databases[option - 1]}"
-      return 0
-    else
-      printf "\n! Invalid selection. Please try again.\n\n"
-    fi
-  done
+  CHOSEN_DB=$CHOSEN
 }
 
 handle_connect_db() {

@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 
-# print_error STATUS SUBJECT
-# Show the message for STATUS in the menu's error style.
-print_error() {
-  printf "\n  ✗ %s\n\n" "$(error_message "$1" "$2")"
-}
+# choose_table
+# Pick a table of the connected database by number.
+# Sets CHOSEN_TABLE on success; returns 1 on cancel or when there are none.
+choose_table() {
+  local -a tables
+  local status=0
 
-# print_cancelled
-# Tell the user the current action was cancelled.
-print_cancelled() {
-  printf "\n  Cancelled.\n\n"
+  CHOSEN_TABLE="" # never hand back a choice from an earlier call
+
+  # Check the connection here: list_tables's status is lost inside < <( ).
+  require_connected_db || status=$?
+  if [[ "$status" -ne "$OK" ]]; then
+    print_error "$status" Database
+    return 1
+  fi
+
+  mapfile -t tables < <(list_tables)
+  choose_item table "${tables[@]}" || return 1
+
+  CHOSEN_TABLE=$CHOSEN
 }
 
 # handle_create_table
