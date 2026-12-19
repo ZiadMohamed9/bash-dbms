@@ -76,27 +76,36 @@ create_table() {
     column_args+=("$col_name" "$col_type")
   done
 
-  write_new_table "$table" "${column_args[@]}"
-}
-
-# write_new_table TABLE NAME TYPE [NAME TYPE]...
-# Write an empty TABLE file. Names reach jq as arguments, never as filter
-# text. Written to a hidden temp file first, then moved into place, so a
-# failure never leaves a half-written table behind.
-write_new_table() {
-  local table=$1
-  local file tmp
-  shift
-
-  file=$(table_file "$table")
-  tmp=$(mktemp "${file%/*}/.${table}.XXXXXX") || return 1
-
-  if jq -n '{
+  jq_write "$table" '{
       columns: [$ARGS.positional as $a
                 | range(0; $a | length; 2)
                 | {name: $a[.], type: $a[. + 1]}],
       rows: []
-    }' --args "$@" >"$tmp" && mv -- "$tmp" "$file"; then
+    }' "${column_args[@]}"
+}
+
+# jq_write TABLE FILTER [ARG...]
+# Run FILTER over TABLE's file (or over nothing, with -n, when the file does
+# not exist yet) and save the result as the table. ARGs reach jq as
+# $ARGS.positional, never as filter text. The result goes to a hidden temp
+# file first, then is moved into place, so a failure never leaves a
+# half-written table behind.
+jq_write() {
+  local table=$1
+  local filter=$2
+  local file tmp status=0
+  shift 2
+
+  file=$(table_file "$table")
+  tmp=$(mktemp "${file%/*}/.${table}.XXXXXX") || return 1
+
+  if [[ -f "$file" ]]; then
+    jq "$filter" --args "$@" <"$file" >"$tmp" || status=$?
+  else
+    jq -n "$filter" --args "$@" >"$tmp" || status=$?
+  fi
+
+  if [[ "$status" -eq 0 ]] && mv -- "$tmp" "$file"; then
     return "$OK"
   fi
 
@@ -129,4 +138,70 @@ drop_table() {
   rm -f -- "$(table_file "$table")" || return "$TABLE_DROP_FAILED"
 
   return "$OK"
+}
+
+# table_columns TABLE
+# Print TABLE's columns in order, one "NAME<TAB>TYPE" per line.
+# The first line is the primary key.
+table_columns() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  jq -r '.columns[] | "\(.name)\t\(.type)"' "$(table_file "$table")"
+}
+
+# key_exists TABLE VALUE
+# Succeed if a row of TABLE already has VALUE as its primary key.
+# Compares as the key's type, so for an int key "007" matches 7.
+# VALUE must already be valid for that type (see validate_value).
+key_exists() {
+  local table=${1:-}
+  local value=${2:-}
+
+  table_exists "$table" || return $?
+
+  jq -e --arg v "$value" '
+      .columns[0] as $key
+      | ($v | if $key.type == "int" then tonumber else . end) as $want
+      | any(.rows[]; .[$key.name] == $want)
+    ' "$(table_file "$table")" >/dev/null || return 1
+}
+
+# insert_row TABLE VALUE...
+# Append a row to TABLE, one VALUE per column in column order.
+# The first value is the primary key: it must be non-empty and unused.
+insert_row() {
+  local table=${1:-}
+  local -a columns values
+  local i type
+  shift
+
+  table_exists "$table" || return $?
+
+  values=("$@")
+  mapfile -t columns < <(table_columns "$table")
+
+  [[ "${#values[@]}" -eq "${#columns[@]}" ]] || return "$ROW_VALUE_COUNT"
+  [[ -n "${values[0]}" ]] || return "$ROW_EMPTY_KEY"
+
+  for ((i = 0; i < ${#columns[@]}; i++)); do
+    type=${columns[i]#*$'\t'}
+    validate_value "$type" "${values[i]}" || return $?
+  done
+
+  key_exists "$table" "${values[0]}" && return "$ROW_DUPLICATE_KEY"
+
+  jq_write "$table" '
+      .columns as $columns
+      | .rows += [
+          [$columns, $ARGS.positional]
+          | transpose
+          | map({
+              key: .[0].name,
+              value: (if .[0].type == "int" then .[1] | tonumber else .[1] end)
+            })
+          | from_entries
+        ]
+    ' "${values[@]}"
 }

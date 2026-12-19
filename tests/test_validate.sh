@@ -59,4 +59,14 @@ expect_name "$VALIDATE_BAD_FIRST_CHAR" "2fast"
 # Pins the check order: illegal characters win over a digit-first name.
 expect_name "$VALIDATE_BAD_CHAR" "1-a"
 
+test_section "validate_value"
+assert_status "$OK" "int" validate_value int 42
+assert_status "$OK" "negative int" validate_value int -7
+assert_status "$OK" "15 digits" validate_value int 999999999999999
+assert_status "$ROW_BAD_INT" "16 digits" validate_value int 1000000000000000
+assert_status "$ROW_BAD_INT" "decimal" validate_value int 1.5
+assert_status "$ROW_BAD_INT" "empty int" validate_value int ""
+assert_status "$OK" "empty string" validate_value string ""
+assert_status "$TABLE_BAD_TYPE" "unknown type" validate_value float 1
+
 test_summary

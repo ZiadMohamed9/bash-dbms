@@ -160,6 +160,60 @@ handle_drop_table() {
   fi
 }
 
+# handle_insert_row
+# Pick a table, then ask for one value per column, checking each answer
+# right away and re-asking until it is valid. CTRL+D cancels.
+handle_insert_row() {
+  local table name type label value i
+  local status=0
+  local -a columns values=()
+
+  choose_table || return 0
+  table=$CHOSEN_TABLE
+
+  mapfile -t columns < <(table_columns "$table")
+
+  printf "\nNew row for '%s'. Press CTRL+D to cancel.\n" "$table"
+
+  for ((i = 0; i < ${#columns[@]}; i++)); do
+    name=${columns[i]%%$'\t'*}
+    type=${columns[i]#*$'\t'}
+
+    label="$name ($type"
+    [[ "$i" -eq 0 ]] && label+=", primary key"
+    label+=")"
+
+    while true; do
+      read -rp "$label ❯ " value || { print_cancelled; return 0; }
+
+      status=0
+      if [[ "$i" -eq 0 && -z "$value" ]]; then
+        status=$ROW_EMPTY_KEY
+      else
+        validate_value "$type" "$value" || status=$?
+      fi
+
+      if [[ "$status" -eq "$OK" && "$i" -eq 0 ]] && key_exists "$table" "$value"; then
+        status=$ROW_DUPLICATE_KEY
+      fi
+
+      [[ "$status" -eq "$OK" ]] && break
+      print_error "$status" Column
+    done
+
+    values+=("$value")
+  done
+
+  status=0
+  insert_row "$table" "${values[@]}" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Row inserted into '%s'.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -191,7 +245,8 @@ db_menu() {
     1) handle_create_table ;;
     2) handle_list_tables ;;
     3) handle_drop_table ;;
-    [4-7])
+    4) handle_insert_row ;;
+    [5-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;

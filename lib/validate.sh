@@ -34,3 +34,25 @@ validate_name() {
   # The name is valid
   return "$OK"
 }
+
+# validate_value TYPE VALUE
+# Check that VALUE fits a column of TYPE.
+#   int    - optional minus sign and 1-15 digits, so it stays exact as a
+#            JSON number (jq stores numbers as doubles)
+#   string - anything, including the empty string
+# Returns OK, ROW_BAD_INT, or TABLE_BAD_TYPE for an unknown TYPE.
+validate_value() {
+  local type=${1:-}
+  local value=${2:-}
+
+  case "$type" in
+  int)
+    # Digits spelled out: [0-9] can match other digits in some locales.
+    [[ "$value" =~ ^-?[0123456789]{1,15}$ ]] || return "$ROW_BAD_INT"
+    ;;
+  string) ;;
+  *) return "$TABLE_BAD_TYPE" ;;
+  esac
+
+  return "$OK"
+}
