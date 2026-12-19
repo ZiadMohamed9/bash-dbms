@@ -12,15 +12,11 @@ handle_create_db() {
 
   create_db "$new_db" || status=$?
 
-  case "$status" in
-  "$OK") printf "\n  ✓ '%s' created successfully!\n\n" "$new_db" ;;
-  "$VALIDATE_EMPTY") printf "\n  ✗ Database name cannot be empty.\n\n" ;;
-  "$VALIDATE_TOO_LONG") printf "\n  ✗ Database name exceeds 63 characters.\n\n" ;;
-  "$VALIDATE_BAD_CHAR") printf "\n  ✗ Database name may only contain letters, digits, and underscores.\n\n" ;;
-  "$VALIDATE_BAD_FIRST_CHAR") printf "\n  ✗ Database name must start with a letter or underscore.\n\n" ;;
-  "$DB_ALREADY_EXISTS") printf "\n  ✗ Database already exists.\n\n" ;;
-  *) printf "\n  ✗ Failed to create database (error %d).\n\n" "$status" ;;
-  esac
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ '%s' created successfully!\n\n" "$new_db"
+  else
+    printf "\n  ✗ %s\n\n" "$(error_message "$status" Database)"
+  fi
 }
 
 handle_list_dbs() {
