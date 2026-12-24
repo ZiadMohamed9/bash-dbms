@@ -122,6 +122,53 @@ handle_list_tables() {
   printf "\n%d table(s) found.\n\n" "${#tables[@]}"
 }
 
+# handle_drop_table
+# Ask for a table name, confirm, and drop it.
+# ENTER at the table name or CTRL+D at any prompt cancels.
+handle_drop_table() {
+  local table answer status=0
+
+  printf "\nPress ENTER at the table name to cancel.\n"
+
+  while true; do
+    read -rp "Table name ❯ " table || { print_cancelled; return 0; }
+    [[ -n "$table" ]] || { print_cancelled; return 0; }
+
+    status=0
+    table_exists "$table" || status=$?
+
+    case "$status" in
+    "$OK") break ;;
+    "$TABLE_DOES_NOT_EXIST" | "$VALIDATE_EMPTY" | "$VALIDATE_TOO_LONG" | "$VALIDATE_BAD_CHAR" | "$VALIDATE_BAD_FIRST_CHAR")
+      print_error "$status" Table
+      ;;
+    *) # not connected, database gone, ...: asking again cannot help
+      print_error "$status" Table
+      return 0
+      ;;
+    esac
+  done
+
+  if ! read -rp "Delete '$table' and all its data? This cannot be undone. [y/N] ❯ " answer; then
+    print_cancelled
+    return 0
+  fi
+
+  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    print_cancelled
+    return 0
+  fi
+
+  status=0
+  drop_table "$table" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Table '%s' dropped.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
 # handle_insert_row
 # Ask for a table name and a value for each column, validating along the way.
 # ENTER at the table name or CTRL+D at any prompt cancels.
@@ -219,8 +266,9 @@ db_menu() {
     case "$option" in
     1) handle_create_table ;;
     2) handle_list_tables ;;
+    3) handle_drop_table ;;
     4) handle_insert_row ;;
-    3 | [5-7])
+    [5-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;
