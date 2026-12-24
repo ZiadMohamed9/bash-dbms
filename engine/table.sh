@@ -118,3 +118,138 @@ list_tables() {
     printf '%s\n' "${name%.json}"
   done
 }
+
+# drop_table TABLE
+# Delete TABLE's file from the connected database.
+# table_exists checks the connection and validates the name first, so TABLE
+# is never empty or a path like "..", keeping the `rm` below inside the
+# connected database directory.
+drop_table() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  rm -f -- "$(table_file "$table")" || return "$TABLE_DROP_FAILED"
+
+  return "$OK"
+}
+
+# table_columns TABLE
+# Print TABLE's columns in order, one per line as NAME:TYPE.
+table_columns() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  jq -r '.columns[] | "\(.name):\(.type)"' "$(table_file "$table")"
+}
+
+# insert_row TABLE VALUE...
+# Append one row to TABLE with VALUEs given in column order.
+# Validates connection, table existence, value count, primary key
+# non-emptiness and uniqueness, and column types (int or string).
+insert_row() {
+  local table=${1:-}
+  local file tmp i col_name col_type val pk_name pk_type pk_val
+  local -a columns=() row_args=()
+
+  table_exists "$table" || return $?
+  file=$(table_file "$table")
+
+  mapfile -t columns < <(jq -r '.columns[] | "\(.name):\(.type)"' "$file") || return 1
+
+  shift
+  [[ $# -eq "${#columns[@]}" ]] || return "$ROW_WRONG_VALUE_COUNT"
+
+  pk_name=${columns[0]%%:*}
+  pk_type=${columns[0]#*:}
+  pk_val=$1
+
+  for ((i = 0; i < ${#columns[@]}; i++)); do
+    col_name=${columns[i]%%:*}
+    col_type=${columns[i]#*:}
+    val=$1
+    shift
+
+    [[ "$i" -eq 0 && -z "$val" ]] && return "$ROW_EMPTY_PK"
+
+    if [[ "$col_type" == int ]]; then
+      [[ "$val" =~ ^-?[0-9]+$ ]] || return "$ROW_TYPE_MISMATCH"
+    fi
+
+    row_args+=("$col_name" "$col_type" "$val")
+  done
+
+  if jq -e \
+    --arg pk_name "$pk_name" \
+    --arg pk_type "$pk_type" \
+    --arg pk_val "$pk_val" \
+    '(if $pk_type == "int" then ($pk_val | tonumber) else $pk_val end) as $pk
+     | any(.rows[]; .[$pk_name] == $pk)' \
+    "$file" >/dev/null; then
+    return "$ROW_DUPLICATE_PK"
+  fi
+
+  tmp=$(mktemp "${file%/*}/.${table}.XXXXXX") || return 1
+
+  if jq '
+      (reduce range(0; $ARGS.positional | length; 3) as $i (
+        {};
+        $ARGS.positional[$i] as $name
+        | $ARGS.positional[$i + 1] as $type
+        | $ARGS.positional[$i + 2] as $raw
+        | . + { ($name): (if $type == "int" then ($raw | tonumber) else $raw end) }
+      )) as $row
+      | .rows += [$row]
+    ' "$file" --args "${row_args[@]}" >"$tmp" && mv -- "$tmp" "$file"; then
+    return "$OK"
+  fi
+
+  rm -f -- "$tmp"
+  return 1
+}
+
+# select_rows TABLE [COLUMN VALUE]
+# Print TABLE's header row followed by matching rows, tab-separated, in column
+# order. With only TABLE, all rows are printed. With COLUMN and VALUE, only
+# rows where COLUMN equals VALUE are printed.
+select_rows() {
+  local table=${1:-}
+  local filter_col filter_val filter_type file
+
+  table_exists "$table" || return $?
+  file=$(table_file "$table")
+
+  shift
+  if [[ $# -eq 0 ]]; then
+    jq -r '
+      (.columns | map(.name)) as $cols
+      | $cols, (.rows[] | [.[$cols[]]])
+      | @tsv
+    ' "$file"
+    return "$OK"
+  fi
+
+  [[ $# -eq 2 ]] || return 1
+  filter_col=$1
+  filter_val=$2
+
+  filter_type=$(jq -r --arg col "$filter_col" '
+    (.columns[] | select(.name == $col) | .type) // empty
+  ' "$file")
+  [[ -n "$filter_type" ]] || return "$ROW_UNKNOWN_COLUMN"
+
+  if [[ "$filter_type" == int ]]; then
+    [[ "$filter_val" =~ ^-?[0-9]+$ ]] || return "$ROW_TYPE_MISMATCH"
+  fi
+
+  jq -r \
+    --arg col "$filter_col" \
+    --arg type "$filter_type" \
+    --arg val "$filter_val" '
+      (.columns | map(.name)) as $cols
+      | (if $type == "int" then ($val | tonumber) else $val end) as $target
+      | $cols, (.rows[] | select(.[$col] == $target) | [.[$cols[]]])
+      | @tsv
+    ' "$file"
+}

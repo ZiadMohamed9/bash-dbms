@@ -68,6 +68,74 @@ touch "$SHELLDB_DIR/shop/notes.txt"
 
 assert_equals "$(list_tables)" $'orders\nusers' "lists only tables, sorted"
 
+test_section "drop_table"
+assert_status "$OK" "drop existing table" drop_table users
+assert_status "$TABLE_DOES_NOT_EXIST" "dropped table no longer exists" table_exists users
+assert_status "$TABLE_DOES_NOT_EXIST" "drop missing table" drop_table users
+assert_status "$VALIDATE_BAD_CHAR" "invalid table name" drop_table "../x"
+assert_status "$OK" "other tables remain" table_exists orders
+
 disconnect_db
+assert_status "$DB_NOT_CONNECTED" "drop while disconnected" drop_table orders
+
+test_section "table_columns"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string
+
+assert_equals "$(table_columns users)" $'id:int\nname:string' "prints columns as name:type in order"
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" table_columns orders
+
+test_section "insert_row"
+assert_status "$OK" "insert valid row" insert_row users 1 "Alice"
+assert_equals "$(jq -c '.rows' "$SHELLDB_DIR/shop/users.json")" \
+  '[{"id":1,"name":"Alice"}]' \
+  "stores int as number and string as string"
+assert_status "$OK" "insert row with negative int and special chars" insert_row users -5 'Bob "The Builder"'
+assert_status "$OK" "insert row with empty non-pk string" insert_row users 2 ""
+assert_status "$ROW_DUPLICATE_PK" "duplicate primary key" insert_row users 1 "Charlie"
+assert_status "$ROW_EMPTY_PK" "empty primary key" insert_row users "" "Nobody"
+assert_status "$ROW_TYPE_MISMATCH" "non-int value for int column" insert_row users abc "Eve"
+assert_status "$ROW_WRONG_VALUE_COUNT" "too few values" insert_row users 3
+assert_status "$ROW_WRONG_VALUE_COUNT" "too many values" insert_row users 3 "Eve" extra
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" insert_row orders 1 "x"
+assert_status "$VALIDATE_BAD_CHAR" "invalid table name" insert_row "../x" 1 "x"
+
+create_table tags code:string label:string
+assert_status "$OK" "insert string pk row" insert_row tags "a1" "Alpha"
+assert_status "$ROW_DUPLICATE_PK" "duplicate string pk" insert_row tags "a1" "Beta"
+assert_status "$ROW_EMPTY_PK" "empty string pk" insert_row tags "" "Empty"
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "insert while disconnected" insert_row users 9 "Ghost"
+
+test_section "select_rows"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string
+
+assert_equals "$(select_rows users)" $'id\tname' "empty table prints header only"
+
+insert_row users 1 "Alice"
+insert_row users 2 "Bob"
+insert_row users 3 "Alice"
+
+assert_equals "$(select_rows users)" $'id\tname\n1\tAlice\n2\tBob\n3\tAlice' \
+  "select all prints header and rows in order"
+assert_equals "$(select_rows users id 2)" $'id\tname\n2\tBob' \
+  "filter by int column"
+assert_equals "$(select_rows users name Alice)" $'id\tname\n1\tAlice\n3\tAlice' \
+  "filter by string column"
+assert_equals "$(select_rows users id 99)" $'id\tname' \
+  "filter with no matches prints header only"
+assert_status "$ROW_UNKNOWN_COLUMN" "filter on unknown column" select_rows users age 20
+assert_status "$ROW_TYPE_MISMATCH" "non-int filter for int column" select_rows users id abc
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" select_rows orders
+assert_status "$VALIDATE_BAD_CHAR" "invalid table name" select_rows "../x"
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "select while disconnected" select_rows users
 
 test_summary
