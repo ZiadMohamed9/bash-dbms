@@ -236,6 +236,89 @@ handle_insert_row() {
   fi
 }
 
+# handle_select_rows
+# Ask for a table name, optionally filter by one column value, and print the
+# matching rows as a formatted table. ENTER at the table name or CTRL+D at any
+# prompt cancels.
+handle_select_rows() {
+  local table choice col col_name col_type filter_col="" filter_val="" i status
+  local -a columns=() lines=()
+
+  printf "\nPress ENTER at the table name to cancel.\n"
+
+  while true; do
+    read -rp "Table name ❯ " table || { print_cancelled; return 0; }
+    [[ -n "$table" ]] || { print_cancelled; return 0; }
+
+    status=0
+    table_exists "$table" || status=$?
+
+    case "$status" in
+    "$OK") break ;;
+    "$TABLE_DOES_NOT_EXIST" | "$VALIDATE_EMPTY" | "$VALIDATE_TOO_LONG" | "$VALIDATE_BAD_CHAR" | "$VALIDATE_BAD_FIRST_CHAR")
+      print_error "$status" Table
+      ;;
+    *) # not connected, database gone, ...: asking again cannot help
+      print_error "$status" Table
+      return 0
+      ;;
+    esac
+  done
+
+  while true; do
+    read -rp "Select: 1) All rows  2) Filter by column ❯ " choice || { print_cancelled; return 0; }
+    case "$choice" in
+    1 | 2) break ;;
+    *) printf "\n! Invalid selection. Please try again.\n\n" ;;
+    esac
+  done
+
+  if [[ "$choice" -eq 2 ]]; then
+    mapfile -t columns < <(table_columns "$table")
+
+    while true; do
+      read -rp "Column name ❯ " filter_col || { print_cancelled; return 0; }
+      col_type=""
+      for col in "${columns[@]}"; do
+        col_name=${col%%:*}
+        if [[ "$col_name" == "$filter_col" ]]; then
+          col_type=${col#*:}
+          break
+        fi
+      done
+      [[ -n "$col_type" ]] && break
+      print_error "$ROW_UNKNOWN_COLUMN" Column
+    done
+
+    while true; do
+      read -rp "$filter_col ($col_type) ❯ " filter_val || { print_cancelled; return 0; }
+      if [[ "$col_type" == int && ! "$filter_val" =~ ^-?[0-9]+$ ]]; then
+        print_error "$ROW_TYPE_MISMATCH" Column
+        continue
+      fi
+      break
+    done
+
+    mapfile -t lines < <(select_rows "$table" "$filter_col" "$filter_val")
+  else
+    mapfile -t lines < <(select_rows "$table")
+  fi
+
+  if [[ "${#lines[@]}" -le 1 ]]; then
+    printf "\n  ✗ No rows found.\n\n"
+    return 0
+  fi
+
+  printf "\n"
+  {
+    for ((i = 0; i < ${#lines[@]}; i++)); do
+      printf "  %s\n" "${lines[i]}"
+    done
+  } | column -t -s $'\t'
+
+  printf "\n%d row(s) found.\n\n" "$(( ${#lines[@]} - 1 ))"
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -268,7 +351,8 @@ db_menu() {
     2) handle_list_tables ;;
     3) handle_drop_table ;;
     4) handle_insert_row ;;
-    [5-7])
+    5) handle_select_rows ;;
+    [6-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;

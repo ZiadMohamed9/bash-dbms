@@ -110,4 +110,32 @@ assert_status "$ROW_EMPTY_PK" "empty string pk" insert_row tags "" "Empty"
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "insert while disconnected" insert_row users 9 "Ghost"
 
+test_section "select_rows"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string
+
+assert_equals "$(select_rows users)" $'id\tname' "empty table prints header only"
+
+insert_row users 1 "Alice"
+insert_row users 2 "Bob"
+insert_row users 3 "Alice"
+
+assert_equals "$(select_rows users)" $'id\tname\n1\tAlice\n2\tBob\n3\tAlice' \
+  "select all prints header and rows in order"
+assert_equals "$(select_rows users id 2)" $'id\tname\n2\tBob' \
+  "filter by int column"
+assert_equals "$(select_rows users name Alice)" $'id\tname\n1\tAlice\n3\tAlice' \
+  "filter by string column"
+assert_equals "$(select_rows users id 99)" $'id\tname' \
+  "filter with no matches prints header only"
+assert_status "$ROW_UNKNOWN_COLUMN" "filter on unknown column" select_rows users age 20
+assert_status "$ROW_TYPE_MISMATCH" "non-int filter for int column" select_rows users id abc
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" select_rows orders
+assert_status "$VALIDATE_BAD_CHAR" "invalid table name" select_rows "../x"
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "select while disconnected" select_rows users
+
 test_summary

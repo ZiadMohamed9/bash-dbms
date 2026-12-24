@@ -208,3 +208,48 @@ insert_row() {
   rm -f -- "$tmp"
   return 1
 }
+
+# select_rows TABLE [COLUMN VALUE]
+# Print TABLE's header row followed by matching rows, tab-separated, in column
+# order. With only TABLE, all rows are printed. With COLUMN and VALUE, only
+# rows where COLUMN equals VALUE are printed.
+select_rows() {
+  local table=${1:-}
+  local filter_col filter_val filter_type file
+
+  table_exists "$table" || return $?
+  file=$(table_file "$table")
+
+  shift
+  if [[ $# -eq 0 ]]; then
+    jq -r '
+      (.columns | map(.name)) as $cols
+      | $cols, (.rows[] | [.[$cols[]]])
+      | @tsv
+    ' "$file"
+    return "$OK"
+  fi
+
+  [[ $# -eq 2 ]] || return 1
+  filter_col=$1
+  filter_val=$2
+
+  filter_type=$(jq -r --arg col "$filter_col" '
+    (.columns[] | select(.name == $col) | .type) // empty
+  ' "$file")
+  [[ -n "$filter_type" ]] || return "$ROW_UNKNOWN_COLUMN"
+
+  if [[ "$filter_type" == int ]]; then
+    [[ "$filter_val" =~ ^-?[0-9]+$ ]] || return "$ROW_TYPE_MISMATCH"
+  fi
+
+  jq -r \
+    --arg col "$filter_col" \
+    --arg type "$filter_type" \
+    --arg val "$filter_val" '
+      (.columns | map(.name)) as $cols
+      | (if $type == "int" then ($val | tonumber) else $val end) as $target
+      | $cols, (.rows[] | select(.[$col] == $target) | [.[$cols[]]])
+      | @tsv
+    ' "$file"
+}
