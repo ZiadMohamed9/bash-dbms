@@ -68,6 +68,45 @@ touch "$SHELLDB_DIR/shop/notes.txt"
 
 assert_equals "$(list_tables)" $'orders\nusers' "lists only tables, sorted"
 
+test_section "drop_table"
+assert_status "$OK" "drop orders" drop_table orders
+assert_status 0 "orders file is gone" test ! -e "$SHELLDB_DIR/shop/orders.json"
+assert_equals "$(list_tables)" "users" "other tables are kept"
+assert_status "$TABLE_DOES_NOT_EXIST" "drop orders again" drop_table orders
+assert_status "$VALIDATE_BAD_CHAR" "path traversal" drop_table "../shop"
+
+test_section "insert_row"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+create_table users id:int name:string age:int
+
+assert_status "$OK" "insert a row" insert_row users 1 "Mohamed Mostafa" 30
+assert_status "$OK" "empty string in a non-key column" insert_row users 2 "" 25
+assert_equals "$(jq -c .rows "$SHELLDB_DIR/shop/users.json")" \
+  '[{"id":1,"name":"Mohamed Mostafa","age":30},{"id":2,"name":"","age":25}]' \
+  "rows are stored in order, ints as numbers"
+assert_status "$ROW_VALUE_COUNT" "too few values" insert_row users 3 Omar
+assert_status "$ROW_BAD_INT" "int column gets text" insert_row users 3 Omar abc
+assert_status "$ROW_EMPTY_KEY" "empty primary key" insert_row users "" Omar 20
+assert_status "$ROW_DUPLICATE_KEY" "duplicate primary key" insert_row users 1 Omar 20
+insert_row users 7 Sara 22
+assert_status "$ROW_DUPLICATE_KEY" "007 is the same key as 7" insert_row users 007 Omar 20
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" insert_row orders 1
+assert_equals "$(jq '.rows | length' "$SHELLDB_DIR/shop/users.json")" "3" \
+  "rejected inserts add nothing"
+
+test_section "select_rows"
+# users now holds: 1 "Mohamed Mostafa" 30, 2 "" 25, 7 Sara 22
+assert_equals "$(select_rows users)" \
+  $'id\tname\tage\n1\tMohamed Mostafa\t30\n2\t\t25\n7\tSara\t22' "all rows, in column order"
+assert_equals "$(select_rows users id 007)" $'id\tname\tage\n7\tSara\t22' "where on an int column"
+assert_equals "$(select_rows users name "Mohamed Mostafa")" \
+  $'id\tname\tage\n1\tMohamed Mostafa\t30' "where on a string column"
+assert_equals "$(select_rows users name nobody)" $'id\tname\tage' "no match prints only the header"
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column" select_rows users email x
+assert_status "$ROW_BAD_INT" "text filter on an int column" select_rows users age old
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" select_rows orders
+
 disconnect_db
 
 test_summary

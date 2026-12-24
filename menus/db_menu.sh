@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 
-# print_error STATUS SUBJECT
-# Show the message for STATUS in the menu's error style.
-print_error() {
-  printf "\n  ✗ %s\n\n" "$(error_message "$1" "$2")"
-}
+# choose_table
+# Pick a table of the connected database by number.
+# Sets CHOSEN_TABLE on success; returns 1 on cancel or when there are none.
+choose_table() {
+  local -a tables
+  local status=0
 
-# print_cancelled
-# Tell the user the current action was cancelled.
-print_cancelled() {
-  printf "\n  Cancelled.\n\n"
+  CHOSEN_TABLE="" # never hand back a choice from an earlier call
+
+  # Check the connection here: list_tables's status is lost inside < <( ).
+  require_connected_db || status=$?
+  if [[ "$status" -ne "$OK" ]]; then
+    print_error "$status" Database
+    return 1
+  fi
+
+  mapfile -t tables < <(list_tables)
+  choose_item table "${tables[@]}" || return 1
+
+  CHOSEN_TABLE=$CHOSEN
 }
 
 # handle_create_table
@@ -122,6 +132,148 @@ handle_list_tables() {
   printf "\n%d table(s) found.\n\n" "${#tables[@]}"
 }
 
+# handle_drop_table
+# Pick a table, confirm, then delete it.
+handle_drop_table() {
+  local table answer
+  local status=0
+
+  choose_table || return 0
+  table=$CHOSEN_TABLE
+
+  if ! read -rp "Delete table '$table' and all its rows? This cannot be undone. [y/N] ❯ " answer; then
+    print_cancelled
+    return 0
+  fi
+
+  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    print_cancelled
+    return 0
+  fi
+
+  drop_table "$table" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Table '%s' dropped.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
+# handle_insert_row
+# Pick a table, then ask for one value per column, checking each answer
+# right away and re-asking until it is valid. CTRL+D cancels.
+handle_insert_row() {
+  local table name type label value i
+  local status=0
+  local -a columns values=()
+
+  choose_table || return 0
+  table=$CHOSEN_TABLE
+
+  mapfile -t columns < <(table_columns "$table")
+
+  printf "\nNew row for '%s'. Press CTRL+D to cancel.\n" "$table"
+
+  for ((i = 0; i < ${#columns[@]}; i++)); do
+    name=${columns[i]%%$'\t'*}
+    type=${columns[i]#*$'\t'}
+
+    label="$name ($type"
+    [[ "$i" -eq 0 ]] && label+=", primary key"
+    label+=")"
+
+    while true; do
+      read -rp "$label ❯ " value || { print_cancelled; return 0; }
+
+      status=0
+      if [[ "$i" -eq 0 && -z "$value" ]]; then
+        status=$ROW_EMPTY_KEY
+      else
+        validate_value "$type" "$value" || status=$?
+      fi
+
+      if [[ "$status" -eq "$OK" && "$i" -eq 0 ]] && key_exists "$table" "$value"; then
+        status=$ROW_DUPLICATE_KEY
+      fi
+
+      [[ "$status" -eq "$OK" ]] && break
+      print_error "$status" Column
+    done
+
+    values+=("$value")
+  done
+
+  status=0
+  insert_row "$table" "${values[@]}" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Row inserted into '%s'.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
+# handle_select_rows
+# Pick a table, optionally a column and a value to filter on, then show the
+# matching rows as a boxed table. CTRL+D cancels.
+handle_select_rows() {
+  local table column value line type="" names=""
+  local status=0
+  local -a columns rows
+
+  choose_table || return 0
+  table=$CHOSEN_TABLE
+
+  mapfile -t columns < <(table_columns "$table")
+  for line in "${columns[@]}"; do
+    names+="${names:+, }${line%%$'\t'*}"
+  done
+
+  printf "\nColumns: %s\n" "$names"
+
+  while true; do
+    read -rp "Filter by column (ENTER for all rows) ❯ " column || { print_cancelled; return 0; }
+    [[ -z "$column" ]] && break
+
+    type=""
+    for line in "${columns[@]}"; do
+      [[ "${line%%$'\t'*}" == "$column" ]] && type=${line#*$'\t'}
+    done
+
+    [[ -n "$type" ]] && break
+    print_error "$ROW_UNKNOWN_COLUMN" Column
+  done
+
+  if [[ -n "$column" ]]; then
+    while true; do
+      read -rp "$column ($type) = " value || { print_cancelled; return 0; }
+
+      status=0
+      validate_value "$type" "$value" || status=$?
+      [[ "$status" -eq "$OK" ]] && break
+      print_error "$status" Column
+    done
+  fi
+
+  if [[ -n "$column" ]]; then
+    mapfile -t rows < <(select_rows "$table" "$column" "$value")
+  else
+    mapfile -t rows < <(select_rows "$table")
+  fi
+
+  # rows[0] is the header; an empty array means select_rows failed.
+  if [[ "${#rows[@]}" -eq 0 ]]; then
+    print_error "$TABLE_DOES_NOT_EXIST" Table
+  elif [[ "${#rows[@]}" -eq 1 ]]; then
+    printf "\n  No rows found.\n\n"
+  else
+    printf "\n"
+    printf '%s\n' "${rows[@]}" | print_rows
+    printf "\n%d row(s).\n\n" "$((${#rows[@]} - 1))"
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -152,7 +304,10 @@ db_menu() {
     case "$option" in
     1) handle_create_table ;;
     2) handle_list_tables ;;
-    [3-7])
+    3) handle_drop_table ;;
+    4) handle_insert_row ;;
+    5) handle_select_rows ;;
+    [6-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;
