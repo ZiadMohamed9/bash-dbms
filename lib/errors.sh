@@ -9,6 +9,7 @@
 #   10-19  - Name validation (lib/validate.sh)
 #   20-29  - Database operations (engine/database.sh)
 #   30-39  - Table operations (engine/table.sh)
+#   40-49  - Row operations (engine/table.sh)
 #
 # Source this file once, before any other module.
 #
@@ -34,6 +35,12 @@ readonly TABLE_NO_COLUMNS=32
 readonly TABLE_BAD_TYPE=33
 readonly TABLE_DUPLICATE_COLUMN=34
 readonly TABLE_DROP_FAILED=35
+
+# Row operations
+readonly ROW_WRONG_VALUE_COUNT=40
+readonly ROW_TYPE_MISMATCH=41
+readonly ROW_DUPLICATE_PK=42
+readonly ROW_EMPTY_PK=43
 
 # error_message CODE [SUBJECT]
 # Print a human-readable message for CODE, without decoration, so each
@@ -61,6 +68,10 @@ error_message() {
   "$TABLE_BAD_TYPE") printf 'Column type must be int or string.' ;;
   "$TABLE_DUPLICATE_COLUMN") printf 'Column names must be unique.' ;;
   "$TABLE_DROP_FAILED") printf 'Failed to drop table.' ;;
+  "$ROW_WRONG_VALUE_COUNT") printf 'Value count does not match column count.' ;;
+  "$ROW_TYPE_MISMATCH") printf 'Value does not match column type.' ;;
+  "$ROW_DUPLICATE_PK") printf 'Primary key value already exists.' ;;
+  "$ROW_EMPTY_PK") printf 'Primary key cannot be empty.' ;;
   *) printf 'Unexpected error (code %s).' "$code" ;;
   esac
 }

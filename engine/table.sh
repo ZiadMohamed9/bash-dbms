@@ -133,3 +133,78 @@ drop_table() {
 
   return "$OK"
 }
+
+# table_columns TABLE
+# Print TABLE's columns in order, one per line as NAME:TYPE.
+table_columns() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  jq -r '.columns[] | "\(.name):\(.type)"' "$(table_file "$table")"
+}
+
+# insert_row TABLE VALUE...
+# Append one row to TABLE with VALUEs given in column order.
+# Validates connection, table existence, value count, primary key
+# non-emptiness and uniqueness, and column types (int or string).
+insert_row() {
+  local table=${1:-}
+  local file tmp i col_name col_type val pk_name pk_type pk_val
+  local -a columns=() row_args=()
+
+  table_exists "$table" || return $?
+  file=$(table_file "$table")
+
+  mapfile -t columns < <(jq -r '.columns[] | "\(.name):\(.type)"' "$file") || return 1
+
+  shift
+  [[ $# -eq "${#columns[@]}" ]] || return "$ROW_WRONG_VALUE_COUNT"
+
+  pk_name=${columns[0]%%:*}
+  pk_type=${columns[0]#*:}
+  pk_val=$1
+
+  for ((i = 0; i < ${#columns[@]}; i++)); do
+    col_name=${columns[i]%%:*}
+    col_type=${columns[i]#*:}
+    val=$1
+    shift
+
+    [[ "$i" -eq 0 && -z "$val" ]] && return "$ROW_EMPTY_PK"
+
+    if [[ "$col_type" == int ]]; then
+      [[ "$val" =~ ^-?[0-9]+$ ]] || return "$ROW_TYPE_MISMATCH"
+    fi
+
+    row_args+=("$col_name" "$col_type" "$val")
+  done
+
+  if jq -e \
+    --arg pk_name "$pk_name" \
+    --arg pk_type "$pk_type" \
+    --arg pk_val "$pk_val" \
+    '(if $pk_type == "int" then ($pk_val | tonumber) else $pk_val end) as $pk
+     | any(.rows[]; .[$pk_name] == $pk)' \
+    "$file" >/dev/null; then
+    return "$ROW_DUPLICATE_PK"
+  fi
+
+  tmp=$(mktemp "${file%/*}/.${table}.XXXXXX") || return 1
+
+  if jq '
+      (reduce range(0; $ARGS.positional | length; 3) as $i (
+        {};
+        $ARGS.positional[$i] as $name
+        | $ARGS.positional[$i + 1] as $type
+        | $ARGS.positional[$i + 2] as $raw
+        | . + { ($name): (if $type == "int" then ($raw | tonumber) else $raw end) }
+      )) as $row
+      | .rows += [$row]
+    ' "$file" --args "${row_args[@]}" >"$tmp" && mv -- "$tmp" "$file"; then
+    return "$OK"
+  fi
+
+  rm -f -- "$tmp"
+  return 1
+}

@@ -78,4 +78,36 @@ assert_status "$OK" "other tables remain" table_exists orders
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "drop while disconnected" drop_table orders
 
+test_section "table_columns"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string
+
+assert_equals "$(table_columns users)" $'id:int\nname:string' "prints columns as name:type in order"
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" table_columns orders
+
+test_section "insert_row"
+assert_status "$OK" "insert valid row" insert_row users 1 "Alice"
+assert_equals "$(jq -c '.rows' "$SHELLDB_DIR/shop/users.json")" \
+  '[{"id":1,"name":"Alice"}]' \
+  "stores int as number and string as string"
+assert_status "$OK" "insert row with negative int and special chars" insert_row users -5 'Bob "The Builder"'
+assert_status "$OK" "insert row with empty non-pk string" insert_row users 2 ""
+assert_status "$ROW_DUPLICATE_PK" "duplicate primary key" insert_row users 1 "Charlie"
+assert_status "$ROW_EMPTY_PK" "empty primary key" insert_row users "" "Nobody"
+assert_status "$ROW_TYPE_MISMATCH" "non-int value for int column" insert_row users abc "Eve"
+assert_status "$ROW_WRONG_VALUE_COUNT" "too few values" insert_row users 3
+assert_status "$ROW_WRONG_VALUE_COUNT" "too many values" insert_row users 3 "Eve" extra
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" insert_row orders 1 "x"
+assert_status "$VALIDATE_BAD_CHAR" "invalid table name" insert_row "../x" 1 "x"
+
+create_table tags code:string label:string
+assert_status "$OK" "insert string pk row" insert_row tags "a1" "Alpha"
+assert_status "$ROW_DUPLICATE_PK" "duplicate string pk" insert_row tags "a1" "Beta"
+assert_status "$ROW_EMPTY_PK" "empty string pk" insert_row tags "" "Empty"
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "insert while disconnected" insert_row users 9 "Ghost"
+
 test_summary

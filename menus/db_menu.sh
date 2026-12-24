@@ -122,6 +122,73 @@ handle_list_tables() {
   printf "\n%d table(s) found.\n\n" "${#tables[@]}"
 }
 
+# handle_insert_row
+# Ask for a table name and a value for each column, validating along the way.
+# ENTER at the table name or CTRL+D at any prompt cancels.
+handle_insert_row() {
+  local table col col_name col_type val label i status
+  local -a columns=() values=()
+
+  printf "\nPress ENTER at the table name to cancel.\n"
+
+  while true; do
+    read -rp "Table name ❯ " table || { print_cancelled; return 0; }
+    [[ -n "$table" ]] || { print_cancelled; return 0; }
+
+    status=0
+    table_exists "$table" || status=$?
+
+    case "$status" in
+    "$OK") break ;;
+    "$TABLE_DOES_NOT_EXIST" | "$VALIDATE_EMPTY" | "$VALIDATE_TOO_LONG" | "$VALIDATE_BAD_CHAR" | "$VALIDATE_BAD_FIRST_CHAR")
+      print_error "$status" Table
+      ;;
+    *) # not connected, database gone, ...: asking again cannot help
+      print_error "$status" Table
+      return 0
+      ;;
+    esac
+  done
+
+  mapfile -t columns < <(table_columns "$table")
+
+  for ((i = 0; i < ${#columns[@]}; i++)); do
+    col=${columns[i]}
+    col_name=${col%%:*}
+    col_type=${col#*:}
+
+    label="$col_name ($col_type)"
+    [[ "$i" -eq 0 ]] && label+=" [primary key]"
+
+    while true; do
+      read -rp "$label ❯ " val || { print_cancelled; return 0; }
+
+      if [[ "$i" -eq 0 && -z "$val" ]]; then
+        print_error "$ROW_EMPTY_PK" Column
+        continue
+      fi
+
+      if [[ "$col_type" == int && ! "$val" =~ ^-?[0-9]+$ ]]; then
+        print_error "$ROW_TYPE_MISMATCH" Column
+        continue
+      fi
+
+      break
+    done
+
+    values+=("$val")
+  done
+
+  status=0
+  insert_row "$table" "${values[@]}" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Row inserted into '%s'.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -152,7 +219,8 @@ db_menu() {
     case "$option" in
     1) handle_create_table ;;
     2) handle_list_tables ;;
-    [3-7])
+    4) handle_insert_row ;;
+    3 | [5-7])
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;
