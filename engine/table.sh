@@ -118,3 +118,18 @@ list_tables() {
     printf '%s\n' "${name%.json}"
   done
 }
+
+# drop_table TABLE
+# Delete TABLE's file from the connected database.
+# table_exists checks the connection and validates the name first, so TABLE
+# is never empty or a path like "..", keeping the `rm` below inside the
+# connected database directory.
+drop_table() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  rm -f -- "$(table_file "$table")" || return "$TABLE_DROP_FAILED"
+
+  return "$OK"
+}

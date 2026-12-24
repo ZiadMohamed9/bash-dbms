@@ -68,6 +68,14 @@ touch "$SHELLDB_DIR/shop/notes.txt"
 
 assert_equals "$(list_tables)" $'orders\nusers' "lists only tables, sorted"
 
+test_section "drop_table"
+assert_status "$OK" "drop existing table" drop_table users
+assert_status "$TABLE_DOES_NOT_EXIST" "dropped table no longer exists" table_exists users
+assert_status "$TABLE_DOES_NOT_EXIST" "drop missing table" drop_table users
+assert_status "$VALIDATE_BAD_CHAR" "invalid table name" drop_table "../x"
+assert_status "$OK" "other tables remain" table_exists orders
+
 disconnect_db
+assert_status "$DB_NOT_CONNECTED" "drop while disconnected" drop_table orders
 
 test_summary
