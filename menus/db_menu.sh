@@ -122,44 +122,45 @@ handle_list_tables() {
   printf "\n%d table(s) found.\n\n" "${#tables[@]}"
 }
 
+# ask_table
+# Ask for a table name until it names an existing table; sets ASKED_TABLE.
+# Returns 1 when the user cancels (ENTER or CTRL+D) or when asking again
+# cannot help (not connected, database gone).
+ask_table() {
+  local status
+
+  printf "\nPress ENTER at the table name to cancel.\n"
+
+  while true; do
+    read -rp "Table name ❯ " ASKED_TABLE || { print_cancelled; return 1; }
+    [[ -n "$ASKED_TABLE" ]] || { print_cancelled; return 1; }
+
+    status=0
+    table_exists "$ASKED_TABLE" || status=$?
+    [[ "$status" -eq "$OK" ]] && return 0
+
+    print_error "$status" Table
+    case "$status" in
+    "$DB_NOT_CONNECTED" | "$DB_DOES_NOT_EXIST") return 1 ;;
+    esac
+  done
+}
+
 # handle_drop_table
 # Ask for a table name, confirm, and drop it.
 # ENTER at the table name or CTRL+D at any prompt cancels.
 handle_drop_table() {
   local table answer status=0
 
-  printf "\nPress ENTER at the table name to cancel.\n"
+  ask_table || return 0
+  table=$ASKED_TABLE
 
-  while true; do
-    read -rp "Table name ❯ " table || { print_cancelled; return 0; }
-    [[ -n "$table" ]] || { print_cancelled; return 0; }
-
-    status=0
-    table_exists "$table" || status=$?
-
-    case "$status" in
-    "$OK") break ;;
-    "$TABLE_DOES_NOT_EXIST" | "$VALIDATE_EMPTY" | "$VALIDATE_TOO_LONG" | "$VALIDATE_BAD_CHAR" | "$VALIDATE_BAD_FIRST_CHAR")
-      print_error "$status" Table
-      ;;
-    *) # not connected, database gone, ...: asking again cannot help
-      print_error "$status" Table
-      return 0
-      ;;
-    esac
-  done
-
-  if ! read -rp "Delete '$table' and all its data? This cannot be undone. [y/N] ❯ " answer; then
+  if ! read -rp "Delete '$table' and all its data? This cannot be undone. [y/N] ❯ " answer ||
+    [[ ! "$answer" =~ ^[Yy]$ ]]; then
     print_cancelled
     return 0
   fi
 
-  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
-    print_cancelled
-    return 0
-  fi
-
-  status=0
   drop_table "$table" || status=$?
 
   if [[ "$status" -eq "$OK" ]]; then
@@ -170,32 +171,14 @@ handle_drop_table() {
 }
 
 # handle_insert_row
-# Ask for a table name and a value for each column, validating along the way.
-# ENTER at the table name or CTRL+D at any prompt cancels.
+# Ask for a table name and a value for each column, checking each answer with
+# the engine's rules. ENTER at the table name or CTRL+D at any prompt cancels.
 handle_insert_row() {
   local table col col_name col_type val label i status
   local -a columns=() values=()
 
-  printf "\nPress ENTER at the table name to cancel.\n"
-
-  while true; do
-    read -rp "Table name ❯ " table || { print_cancelled; return 0; }
-    [[ -n "$table" ]] || { print_cancelled; return 0; }
-
-    status=0
-    table_exists "$table" || status=$?
-
-    case "$status" in
-    "$OK") break ;;
-    "$TABLE_DOES_NOT_EXIST" | "$VALIDATE_EMPTY" | "$VALIDATE_TOO_LONG" | "$VALIDATE_BAD_CHAR" | "$VALIDATE_BAD_FIRST_CHAR")
-      print_error "$status" Table
-      ;;
-    *) # not connected, database gone, ...: asking again cannot help
-      print_error "$status" Table
-      return 0
-      ;;
-    esac
-  done
+  ask_table || return 0
+  table=$ASKED_TABLE
 
   mapfile -t columns < <(table_columns "$table")
 
@@ -210,17 +193,15 @@ handle_insert_row() {
     while true; do
       read -rp "$label ❯ " val || { print_cancelled; return 0; }
 
-      if [[ "$i" -eq 0 && -z "$val" ]]; then
-        print_error "$ROW_EMPTY_PK" Column
-        continue
-      fi
+      status=0
+      check_value "$table" "$i" "$val" || status=$?
+      [[ "$status" -eq "$OK" ]] && break
 
-      if [[ "$col_type" == int && ! "$val" =~ ^-?[0-9]+$ ]]; then
-        print_error "$ROW_TYPE_MISMATCH" Column
-        continue
-      fi
-
-      break
+      print_error "$status" Column
+      case "$status" in
+      "$ROW_EMPTY_PK" | "$ROW_TYPE_MISMATCH" | "$ROW_DUPLICATE_PK") ;;
+      *) return 0 ;; # table gone or unreadable: asking again cannot help
+      esac
     done
 
     values+=("$val")
@@ -241,68 +222,42 @@ handle_insert_row() {
 # matching rows as a formatted table. ENTER at the table name or CTRL+D at any
 # prompt cancels.
 handle_select_rows() {
-  local table choice col col_name col_type filter_col="" filter_val="" i status
-  local -a columns=() lines=()
+  local table col type value output status
+  local -a lines=()
 
-  printf "\nPress ENTER at the table name to cancel.\n"
+  ask_table || return 0
+  table=$ASKED_TABLE
+
+  printf "Columns: %s\n" "$(table_columns "$table" | paste -sd ' ')"
 
   while true; do
-    read -rp "Table name ❯ " table || { print_cancelled; return 0; }
-    [[ -n "$table" ]] || { print_cancelled; return 0; }
+    read -rp "Filter by column (ENTER for all rows) ❯ " col || { print_cancelled; return 0; }
+    [[ -z "$col" ]] && break
 
     status=0
-    table_exists "$table" || status=$?
+    type=$(column_type "$table" "$col") || status=$?
+    [[ "$status" -eq "$OK" ]] && break
 
-    case "$status" in
-    "$OK") break ;;
-    "$TABLE_DOES_NOT_EXIST" | "$VALIDATE_EMPTY" | "$VALIDATE_TOO_LONG" | "$VALIDATE_BAD_CHAR" | "$VALIDATE_BAD_FIRST_CHAR")
-      print_error "$status" Table
-      ;;
-    *) # not connected, database gone, ...: asking again cannot help
-      print_error "$status" Table
-      return 0
-      ;;
-    esac
+    print_error "$status" Column
+    [[ "$status" -eq "$ROW_UNKNOWN_COLUMN" ]] || return 0
   done
 
   while true; do
-    read -rp "Select: 1) All rows  2) Filter by column ❯ " choice || { print_cancelled; return 0; }
-    case "$choice" in
-    1 | 2) break ;;
-    *) printf "\n! Invalid selection. Please try again.\n\n" ;;
-    esac
+    status=0
+    if [[ -z "$col" ]]; then
+      output=$(select_rows "$table") || status=$?
+    else
+      read -rp "$col ($type) = " value || { print_cancelled; return 0; }
+      output=$(select_rows "$table" "$col" "$value") || status=$?
+    fi
+
+    [[ "$status" -eq "$OK" ]] && break
+
+    print_error "$status" Column
+    [[ "$status" -eq "$ROW_TYPE_MISMATCH" ]] || return 0 # only a bad value is worth asking again
   done
 
-  if [[ "$choice" -eq 2 ]]; then
-    mapfile -t columns < <(table_columns "$table")
-
-    while true; do
-      read -rp "Column name ❯ " filter_col || { print_cancelled; return 0; }
-      col_type=""
-      for col in "${columns[@]}"; do
-        col_name=${col%%:*}
-        if [[ "$col_name" == "$filter_col" ]]; then
-          col_type=${col#*:}
-          break
-        fi
-      done
-      [[ -n "$col_type" ]] && break
-      print_error "$ROW_UNKNOWN_COLUMN" Column
-    done
-
-    while true; do
-      read -rp "$filter_col ($col_type) ❯ " filter_val || { print_cancelled; return 0; }
-      if [[ "$col_type" == int && ! "$filter_val" =~ ^-?[0-9]+$ ]]; then
-        print_error "$ROW_TYPE_MISMATCH" Column
-        continue
-      fi
-      break
-    done
-
-    mapfile -t lines < <(select_rows "$table" "$filter_col" "$filter_val")
-  else
-    mapfile -t lines < <(select_rows "$table")
-  fi
+  mapfile -t lines <<<"$output"
 
   if [[ "${#lines[@]}" -le 1 ]]; then
     printf "\n  ✗ No rows found.\n\n"
@@ -310,13 +265,8 @@ handle_select_rows() {
   fi
 
   printf "\n"
-  {
-    for ((i = 0; i < ${#lines[@]}; i++)); do
-      printf "  %s\n" "${lines[i]}"
-    done
-  } | column -t -s $'\t'
-
-  printf "\n%d row(s) found.\n\n" "$(( ${#lines[@]} - 1 ))"
+  printf "  %s\n" "${lines[@]}" | column -t -s $'\t'
+  printf "\n%d row(s) found.\n\n" "$((${#lines[@]} - 1))"
 }
 
 # db_menu

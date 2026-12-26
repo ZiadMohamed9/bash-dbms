@@ -107,6 +107,22 @@ assert_status "$OK" "insert string pk row" insert_row tags "a1" "Alpha"
 assert_status "$ROW_DUPLICATE_PK" "duplicate string pk" insert_row tags "a1" "Beta"
 assert_status "$ROW_EMPTY_PK" "empty string pk" insert_row tags "" "Empty"
 
+create_table flags id:int a:string b:string
+for value in -hello -n -x -- --args; do
+  id=$((${id:-0} + 1))
+  assert_status "$OK" "insert value $value" insert_row flags "$id" "$value" "after"
+  assert_equals "$(jq -r --argjson id "$id" '.rows[] | select(.id == $id) | "\(.a)|\(.b)"' \
+    "$SHELLDB_DIR/shop/flags.json")" "$value|after" "value $value is stored as typed"
+done
+
+test_section "check_value and column_type"
+assert_status "$OK" "unused key" check_value users 0 8
+assert_status "$ROW_DUPLICATE_PK" "used key" check_value users 0 1
+assert_status "$ROW_EMPTY_PK" "empty key" check_value users 0 ""
+assert_status "$ROW_TYPE_MISMATCH" "text for int" check_value users 0 abc
+assert_equals "$(column_type users name)" "string" "prints the column type"
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column" column_type users age
+
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "insert while disconnected" insert_row users 9 "Ghost"
 
@@ -134,6 +150,13 @@ assert_status "$ROW_UNKNOWN_COLUMN" "filter on unknown column" select_rows users
 assert_status "$ROW_TYPE_MISMATCH" "non-int filter for int column" select_rows users id abc
 assert_status "$TABLE_DOES_NOT_EXIST" "missing table" select_rows orders
 assert_status "$VALIDATE_BAD_CHAR" "invalid table name" select_rows "../x"
+
+create_table paths id:int path:string
+insert_row paths 1 'C:\dir'
+assert_equals "$(select_rows paths)" $'id\tpath\n1\tC:\\dir' "backslashes are not doubled"
+printf 'not json' >"$SHELLDB_DIR/shop/paths.json"
+select_rows paths >/dev/null 2>&1
+assert_equals "$([[ $? -ne 0 ]] && echo failed)" "failed" "a broken table file is an error"
 
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "select while disconnected" select_rows users
