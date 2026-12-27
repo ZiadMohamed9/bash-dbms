@@ -8,7 +8,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 readonly APP_NAME="ShellDB"
-readonly APP_VERSION="0.1.0"
+readonly APP_VERSION="1.0.0"
 readonly APP_PROMPT="$APP_NAME ❯ "
 
 # Tables are JSON files read and written with jq.
