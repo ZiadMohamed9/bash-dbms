@@ -1,86 +1,75 @@
 #!/usr/bin/env bash
+#
+# Databases are directories inside databases/, next to main.sh.
+# Every function prints its own error message and returns 1 on failure.
+#
 
-# Allow tests to override the database directory.
-SHELLDB_DIR="${SHELLDB_DIR:-$SCRIPT_DIR/databases}"
-
-if [[ ! -d "$SHELLDB_DIR" ]]; then
-  mkdir "$SHELLDB_DIR"
-fi
+SHELLDB_DIR="$SCRIPT_DIR/databases"
+mkdir -p "$SHELLDB_DIR"
 
 # Name of the database the user is connected to; empty when none.
 CURRENT_DB=""
 
-# db_exists DB_NAME
-# Check if this database exists.
-# The name is validated first, so a path such as "../.." is rejected
-# with a VALIDATE_* code instead of matching a directory outside
-# SHELLDB_DIR. Requires lib/validate.sh to be sourced.
-db_exists() {
-  local db_name=${1:-}
+# check_db NAME
+# Succeed when NAME is a valid name of an existing database.
+check_db() {
+  local name=${1:-}
 
-  validate_name "$db_name" || return $?
+  validate_name "$name" Database || return 1
 
-  [[ -d "$SHELLDB_DIR/$db_name" ]] && return 0
-
-  return "$DB_DOES_NOT_EXIST"
+  if [[ ! -d "$SHELLDB_DIR/$name" ]]; then
+    fail "Database '$name' does not exist."
+    return 1
+  fi
 }
 
-# create_db DB_NAME
-# Create a new database directory if not exists
+# create_db NAME
 create_db() {
-  local db_name=${1:-}
+  local name=${1:-}
 
-  validate_name "$db_name" || return $?
-  db_exists "$db_name" && return "$DB_ALREADY_EXISTS"
+  validate_name "$name" Database || return 1
 
-  mkdir "$SHELLDB_DIR/$db_name" && return 0
+  if [[ -d "$SHELLDB_DIR/$name" ]]; then
+    fail "Database '$name' already exists."
+    return 1
+  fi
+
+  mkdir "$SHELLDB_DIR/$name"
 }
 
 # list_dbs
-# Print the name of every database, one per line, sorted.
-# Prints nothing when there are none.
+# Print every database name, one per line (nothing when there are none).
 list_dbs() {
-  local db
+  local dir
 
-  for db in "$SHELLDB_DIR"/*/; do
-    [[ -d "$db" ]] || continue # no match: the glob stays as literal text
-    db=${db%/}
-    printf '%s\n' "${db##*/}"
+  for dir in "$SHELLDB_DIR"/*/; do
+    [[ -d "$dir" ]] || continue # no match: the pattern stays as literal text
+    dir=${dir%/}
+    printf '%s\n' "${dir##*/}"
   done
 }
 
-# connect_db DB_NAME
-# Make DB_NAME the current database. Sets CURRENT_DB, so call it directly,
-# not inside $( ). On failure CURRENT_DB keeps its previous value.
+# connect_db NAME
+# Make NAME the current database (sets CURRENT_DB).
 connect_db() {
-  local db_name=${1:-}
-
-  db_exists "$db_name" || return $?
-
-  CURRENT_DB="$db_name"
+  check_db "${1:-}" || return 1
+  CURRENT_DB=$1
 }
 
 # disconnect_db
-# Forget the current database.
 disconnect_db() {
   CURRENT_DB=""
-
-  return "$OK"
 }
 
-# drop_db DB_NAME
-# Delete a database directory and everything in it.
-# db_exists validates the name first, so DB_NAME is never empty or a path
-# like "..", which keeps the `rm -r` below inside SHELLDB_DIR.
+# drop_db NAME
+# Delete a database and everything in it. check_db has validated the name,
+# so the rm below can never leave databases/.
 drop_db() {
-  local db_name=${1:-}
+  local name=${1:-}
 
-  db_exists "$db_name" || return $?
+  check_db "$name" || return 1
+  rm -rf -- "${SHELLDB_DIR:?}/${name:?}" || return 1
 
-  rm -rf -- "${SHELLDB_DIR:?}/${db_name:?}" || return "$DB_DROP_FAILED"
-
-  # Never stay connected to a database that no longer exists.
-  [[ "$CURRENT_DB" == "$db_name" ]] && CURRENT_DB=""
-
-  return "$OK"
+  [[ "$CURRENT_DB" == "$name" ]] && CURRENT_DB=""
+  return 0
 }
