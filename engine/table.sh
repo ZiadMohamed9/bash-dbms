@@ -301,3 +301,26 @@ delete_row() {
       | .rows |= map(select(matches($pk; $k) | not))
     '
 }
+
+# update_row TABLE KEY COLUMN VALUE
+# Set COLUMN to VALUE on the row whose primary key is KEY. VALUE is checked
+# like an inserted value (see cell); when COLUMN is the primary key, the row's
+# own key doesn't count as a duplicate, so the key may stay the same.
+# No row with KEY is not an error: nothing changes.
+update_row() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+  shift
+  [[ $# -eq 3 ]] || return 1
+
+  update_table "$table" "${JQ_CODES[@]}" \
+    --arg key "$1" --arg set_col "$2" --arg set_value "$3" "$JQ_LIB"'
+      .columns[0].name as $pk
+      | wanted($pk; $key) as $k
+      | (.columns | map(.name) | index($set_col) // fail($e_column)) as $i
+      | (.rows |= map(select(matches($pk; $k) | not))) as $others
+      | ($set_value | cell($others; $i)) as $new
+      | .rows |= map(if matches($pk; $k) then .[$set_col] = $new else . end)
+    '
+}

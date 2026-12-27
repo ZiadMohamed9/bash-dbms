@@ -342,6 +342,48 @@ handle_delete_row() {
   fi
 }
 
+# handle_update_row
+# Ask for a table name and a primary key, show the row, then a column and its
+# new value. A wrong column or value is asked again. ENTER at the table name,
+# key or column, or CTRL+D at any prompt, cancels.
+handle_update_row() {
+  local table col type value status
+
+  ask_table || return 0
+  table=$ASKED_TABLE
+  ask_row "$table" || return 0
+
+  while true; do
+    read -rp "Column to set ❯ " col && [[ -n "$col" ]] || { print_cancelled; return 0; }
+
+    status=0
+    type=$(column_type "$table" "$col") || status=$?
+    [[ "$status" -eq "$OK" ]] && break
+
+    print_error "$status" Column
+    [[ "$status" -eq "$ROW_UNKNOWN_COLUMN" ]] || return 0
+  done
+
+  # update_row writes only when the value is valid, so calling it is the check.
+  while true; do
+    read -rp "$col ($type) = " value || { print_cancelled; return 0; }
+
+    status=0
+    update_row "$table" "$ROW_KEY" "$col" "$value" || status=$?
+
+    if [[ "$status" -eq "$OK" ]]; then
+      printf "\n  ✓ Row updated in '%s'.\n\n" "$table"
+      return 0
+    fi
+
+    print_error "$status" Column
+    case "$status" in
+    "$ROW_EMPTY_PK" | "$ROW_TYPE_MISMATCH" | "$ROW_DUPLICATE_PK") ;;
+    *) return 0 ;; # table gone or unreadable: asking again cannot help
+    esac
+  done
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -376,10 +418,7 @@ db_menu() {
     4) handle_insert_row ;;
     5) handle_select_rows ;;
     6) handle_delete_row ;;
-    7)
-      # Not built yet.
-      printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
-      ;;
+    7) handle_update_row ;;
     8) break ;;
     *)
       printf "\n! Invalid selection. Please try again.\n\n"

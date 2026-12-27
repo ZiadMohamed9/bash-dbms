@@ -187,4 +187,31 @@ assert_equals "$(select_rows tags)" $'code\tlabel\nb\tsecond' "only that row is 
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "delete while disconnected" delete_row users 1
 
+test_section "update_row"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string age:int
+for row in "1 Alice 30" "2 Bob 25" "3 Carol 40"; do insert_row users $row; done
+
+assert_status "$OK" "set a string" update_row users 002 name Bobby
+assert_status "$OK" "set an int" update_row users 3 age 41
+assert_equals "$(select_rows users)" $'id\tname\tage\n1\tAlice\t30\n2\tBobby\t25\n3\tCarol\t41' \
+  "only the row with that key changes, rows keep their order"
+assert_status "$OK" "no row with that key" update_row users 99 name X
+assert_status "$OK" "a row may keep its own key" update_row users 1 id 1
+assert_status "$OK" "set a free key" update_row users 1 id 7
+assert_equals "$(select_rows users id 7)" $'id\tname\tage\n7\tAlice\t30' "key changed"
+assert_status "$ROW_DUPLICATE_PK" "set a key another row uses" update_row users 7 id 2
+assert_status "$ROW_EMPTY_PK" "set an empty key" update_row users 7 id ""
+assert_status "$ROW_TYPE_MISMATCH" "non-int value for int column" update_row users 7 age abc
+assert_status "$ROW_TYPE_MISMATCH" "non-int key" update_row users abc name X
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column" update_row users 7 email x
+assert_equals "$(select_rows users)" $'id\tname\tage\n7\tAlice\t30\n2\tBobby\t25\n3\tCarol\t41' \
+  "failed updates change nothing"
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" update_row orders 1 name x
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "update while disconnected" update_row users 1 name x
+
 test_summary
