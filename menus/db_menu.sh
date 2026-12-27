@@ -315,6 +315,74 @@ handle_delete_rows() {
   fi
 }
 
+# handle_update_rows
+# Ask for a table name, an optional filter, a column to set and its new value,
+# show how many rows match, and update them after a y/N confirmation. ENTER at
+# the table name or the column to set, or CTRL+D at any prompt, cancels.
+handle_update_rows() {
+  local table count set_col set_value type i answer status
+  local -a filter=()
+
+  ask_table || return 0
+  table=$ASKED_TABLE
+  ask_filter "$table" || return 0
+
+  count=$((${#FILTER_LINES[@]} - 1))
+  if [[ "$count" -eq 0 ]]; then
+    printf "\n  ✗ No rows found.\n\n"
+    return 0
+  fi
+  [[ -n "$FILTER_COL" ]] && filter=("$FILTER_COL" "$FILTER_VALUE")
+
+  while true; do
+    read -rp "Column to set ❯ " set_col && [[ -n "$set_col" ]] || { print_cancelled; return 0; }
+
+    status=0
+    i=$(column_index "$table" "$set_col") || status=$?
+    if [[ "$status" -eq "$OK" && "$i" -eq 0 && "$count" -gt 1 ]]; then
+      status=$ROW_KEY_ON_MANY
+    fi
+    [[ "$status" -eq "$OK" ]] && break
+
+    print_error "$status" Column
+    case "$status" in
+    "$ROW_UNKNOWN_COLUMN" | "$ROW_KEY_ON_MANY") ;;
+    *) return 0 ;; # table gone or unreadable: asking again cannot help
+    esac
+  done
+
+  type=$(column_type "$table" "$set_col")
+
+  while true; do
+    read -rp "$set_col ($type) = " set_value || { print_cancelled; return 0; }
+
+    status=0
+    check_update "$table" "$set_col" "$set_value" "${filter[@]}" || status=$?
+    [[ "$status" -eq "$OK" ]] && break
+
+    print_error "$status" Column
+    case "$status" in
+    "$ROW_EMPTY_PK" | "$ROW_TYPE_MISMATCH" | "$ROW_DUPLICATE_PK") ;;
+    *) return 0 ;;
+    esac
+  done
+
+  if ! read -rp "Set $set_col = '$set_value' on $count row(s) of '$table'? [y/N] ❯ " answer ||
+    [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    print_cancelled
+    return 0
+  fi
+
+  status=0
+  update_rows "$table" "$set_col" "$set_value" "${filter[@]}" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ %d row(s) updated in '%s'.\n\n" "$count" "$table"
+  else
+    print_error "$status" Column
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -349,10 +417,7 @@ db_menu() {
     4) handle_insert_row ;;
     5) handle_select_rows ;;
     6) handle_delete_rows ;;
-    7)
-      # Not built yet.
-      printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
-      ;;
+    7) handle_update_rows ;;
     8) break ;;
     *)
       printf "\n! Invalid selection. Please try again.\n\n"

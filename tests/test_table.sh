@@ -189,4 +189,51 @@ assert_status "$TABLE_DOES_NOT_EXIST" "missing table" delete_rows orders
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "delete while disconnected" delete_rows users
 
+test_section "column_index"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string age:int
+assert_equals "$(column_index users id)" "0" "primary key is column 0"
+assert_equals "$(column_index users age)" "2" "position of a later column"
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column" column_index users email
+
+test_section "update_rows"
+for row in "1 Alice 30" "2 Bob 25" "3 Alice 40"; do insert_row users $row; done
+
+assert_status "$OK" "set a string where int matches" update_rows users name Bobby id 002
+assert_equals "$(select_rows users)" $'id\tname\tage\n1\tAlice\t30\n2\tBobby\t25\n3\tAlice\t40' \
+  "only the matching row changes, rows keep their order"
+assert_status "$OK" "set an int on every match" update_rows users age 31 name Alice
+assert_equals "$(select_rows users age 31)" $'id\tname\tage\n1\tAlice\t31\n3\tAlice\t31' \
+  "every matching row changes, int stored typed"
+assert_status "$OK" "no match" update_rows users name X id 99
+assert_status "$OK" "no filter updates every row" update_rows users age 50
+assert_equals "$(select_rows users age 50 | wc -l)" "4" "all 3 rows were updated"
+assert_status "$ROW_TYPE_MISMATCH" "non-int value for int column" update_rows users age abc
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column to set" update_rows users email x
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown filter column" update_rows users name x email y
+assert_status "$ROW_TYPE_MISMATCH" "non-int filter value" update_rows users name x id abc
+
+assert_status "$OK" "a row may keep its own key" update_rows users id 1 id 1
+assert_status "$OK" "set a free key on one row" update_rows users id 7 id 1
+assert_equals "$(select_rows users id 7 | wc -l)" "2" "key changed"
+assert_status "$ROW_DUPLICATE_PK" "set a key another row uses" update_rows users id 2 id 7
+assert_status "$ROW_EMPTY_PK" "set an empty key" update_rows users id "" id 7
+assert_status "$ROW_KEY_ON_MANY" "set the key on several rows" update_rows users id 9 age 50
+assert_status "$ROW_KEY_ON_MANY" "set the key on every row" update_rows users id 9
+assert_equals "$(select_rows users)" $'id\tname\tage\n7\tAlice\t50\n2\tBobby\t50\n3\tAlice\t50' \
+  "failed updates change nothing"
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" update_rows orders name x
+
+before=$(cat "$SHELLDB_DIR/shop/users.json")
+assert_status "$OK" "check: a row may keep its own key" check_update users id 7 id 7
+assert_status "$ROW_DUPLICATE_PK" "check: key another row uses" check_update users id 2 id 7
+assert_status "$ROW_KEY_ON_MANY" "check: key on several rows" check_update users id 9
+assert_status "$OK" "check: valid value" check_update users name Zed
+assert_equals "$(cat "$SHELLDB_DIR/shop/users.json")" "$before" "check_update changes nothing"
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "update while disconnected" update_rows users name x
+
 test_summary

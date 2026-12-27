@@ -24,6 +24,7 @@ JQ_CODES=(
   --argjson e_dup "$ROW_DUPLICATE_PK"
   --argjson e_empty "$ROW_EMPTY_PK"
   --argjson e_column "$ROW_UNKNOWN_COLUMN"
+  --argjson e_key_many "$ROW_KEY_ON_MANY"
 )
 
 # jq definitions shared by the row filters: the only place the value rules live.
@@ -299,4 +300,65 @@ delete_rows() {
       wanted($col; $value) as $want
       | .rows |= map(select(matches($col; $want) | not))
     '
+}
+
+# column_index TABLE COLUMN
+# Print COLUMN's position (0 = primary key), or fail with ROW_UNKNOWN_COLUMN.
+column_index() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+
+  jq "${JQ_CODES[@]}" --arg col "${2:-}" "$JQ_LIB"'
+      .columns | map(.name) | index($col) // fail($e_column)
+    ' "$(table_file "$table")"
+}
+
+# The update_rows jq program, shared with check_update so the menu checks a
+# new value with exactly the rules the update applies.
+# SET_VALUE is checked like an inserted value (see cell). For the primary key,
+# more than one matching row fails with ROW_KEY_ON_MANY (they would all get
+# the same key), and the duplicate check skips the matched row itself, so a
+# row may keep its own key.
+UPDATE_JQ='
+  . as $table
+  | (.columns | map(.name) | index($set_col) // fail($e_column)) as $i
+  | wanted($col; $value) as $want
+  | (if $i != 0 then
+       $set_value | cell($table; $i)
+     elif ([.rows[] | select(matches($col; $want))] | length) > 1 then
+       fail($e_key_many)
+     else
+       $set_value | cell($table | .rows |= map(select(matches($col; $want) | not)); 0)
+     end) as $new
+  | .rows |= map(if matches($col; $want) then .[$set_col] = $new else . end)
+'
+
+# update_rows TABLE SET_COLUMN SET_VALUE [COLUMN VALUE]
+# Set SET_COLUMN to SET_VALUE on TABLE's rows where COLUMN equals VALUE, or on
+# every row when no filter is given. Matching no row is not an error.
+update_rows() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+  shift
+  [[ $# -eq 2 || $# -eq 4 ]] || return 1
+
+  update_table "$table" "${JQ_CODES[@]}" \
+    --arg set_col "$1" --arg set_value "$2" --arg col "${3:-}" --arg value "${4:-}" \
+    "$JQ_LIB$UPDATE_JQ"
+}
+
+# check_update TABLE SET_COLUMN SET_VALUE [COLUMN VALUE]
+# Same arguments and checks as update_rows, without changing anything.
+check_update() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+  shift
+  [[ $# -eq 2 || $# -eq 4 ]] || return 1
+
+  jq "${JQ_CODES[@]}" \
+    --arg set_col "$1" --arg set_value "$2" --arg col "${3:-}" --arg value "${4:-}" \
+    "$JQ_LIB$UPDATE_JQ | empty" "$(table_file "$table")"
 }

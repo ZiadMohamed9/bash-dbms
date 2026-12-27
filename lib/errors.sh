@@ -42,6 +42,7 @@ readonly ROW_TYPE_MISMATCH=41
 readonly ROW_DUPLICATE_PK=42
 readonly ROW_EMPTY_PK=43
 readonly ROW_UNKNOWN_COLUMN=44
+readonly ROW_KEY_ON_MANY=45
 
 # error_message CODE [SUBJECT]
 # Print a human-readable message for CODE, without decoration, so each
@@ -74,6 +75,7 @@ error_message() {
   "$ROW_DUPLICATE_PK") printf 'Primary key value already exists.' ;;
   "$ROW_EMPTY_PK") printf 'Primary key cannot be empty.' ;;
   "$ROW_UNKNOWN_COLUMN") printf 'Column does not exist.' ;;
+  "$ROW_KEY_ON_MANY") printf 'The primary key can only be changed on one row.' ;;
   *) printf 'Unexpected error (code %s).' "$code" ;;
   esac
 }
