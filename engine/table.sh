@@ -284,3 +284,20 @@ select_rows() {
         (.rows[] | select(matches($col; $want)) | [.[$names[]]] | line)
     ' "$(table_file "$table")"
 }
+
+# delete_row TABLE KEY
+# Delete the row whose primary key is KEY (compared as the key's type, so for
+# an int key "007" matches 7). No row with KEY is not an error: nothing changes.
+delete_row() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+  shift
+  [[ $# -eq 1 ]] || return 1
+
+  update_table "$table" "${JQ_CODES[@]}" --arg key "$1" "$JQ_LIB"'
+      .columns[0].name as $pk
+      | wanted($pk; $key) as $k
+      | .rows |= map(select(matches($pk; $k) | not))
+    '
+}

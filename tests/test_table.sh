@@ -161,4 +161,30 @@ assert_equals "$([[ $? -ne 0 ]] && echo failed)" "failed" "a broken table file i
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "select while disconnected" select_rows users
 
+test_section "delete_row"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string
+for row in "1 Alice" "2 Bob" "3 Carol"; do insert_row users $row; done
+
+assert_status "$OK" "delete by key" delete_row users 02
+assert_equals "$(select_rows users)" $'id\tname\n1\tAlice\n3\tCarol' \
+  "02 deletes only id 2, other rows keep their order"
+assert_status "$OK" "no row with that key" delete_row users 99
+assert_equals "$(select_rows users)" $'id\tname\n1\tAlice\n3\tCarol' "a missing key changes nothing"
+assert_status "$ROW_TYPE_MISMATCH" "non-int key" delete_row users abc
+assert_status 1 "key is required" delete_row users
+assert_equals "$(ls -A "$SHELLDB_DIR/shop")" "users.json" "no temp file left behind"
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" delete_row orders 1
+
+create_table tags code:string label:string
+insert_row tags a "first"
+insert_row tags b "second"
+assert_status "$OK" "delete by string key" delete_row tags a
+assert_equals "$(select_rows tags)" $'code\tlabel\nb\tsecond' "only that row is deleted"
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "delete while disconnected" delete_row users 1
+
 test_summary

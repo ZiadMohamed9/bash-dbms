@@ -279,6 +279,69 @@ handle_select_rows() {
   printf "\n%d row(s) found.\n\n" "$((${#FILTER_LINES[@]} - 1))"
 }
 
+# ask_row TABLE
+# Ask for a primary key until it names one of TABLE's rows, and show that row.
+# Sets ROW_KEY_COL (the key column's name) and ROW_KEY. Returns 1 when the
+# user cancels (ENTER or CTRL+D) or on an error asking again cannot fix.
+ask_row() {
+  local table=$1
+  local key_col output status
+  local -a lines=()
+
+  key_col=$(table_columns "$table" | head -n 1)
+  ROW_KEY_COL=${key_col%%:*}
+
+  while true; do
+    read -rp "$ROW_KEY_COL (${key_col#*:}) [primary key] ❯ " ROW_KEY && [[ -n "$ROW_KEY" ]] ||
+      { print_cancelled; return 1; }
+
+    status=0
+    output=$(select_rows "$table" "$ROW_KEY_COL" "$ROW_KEY") || status=$?
+
+    if [[ "$status" -ne "$OK" ]]; then
+      print_error "$status" Column
+      [[ "$status" -eq "$ROW_TYPE_MISMATCH" ]] || return 1
+      continue
+    fi
+
+    mapfile -t lines <<<"$output"
+    if [[ "${#lines[@]}" -gt 1 ]]; then
+      printf "\n"
+      printf "  %s\n" "${lines[@]}" | column -t -s $'\t'
+      printf "\n"
+      return 0
+    fi
+
+    printf "\n  ✗ No row with this primary key.\n\n"
+  done
+}
+
+# handle_delete_row
+# Ask for a table name and a primary key, show the row, and delete it after a
+# y/N confirmation. ENTER at the table name or key, or CTRL+D at any prompt,
+# cancels.
+handle_delete_row() {
+  local table answer status=0
+
+  ask_table || return 0
+  table=$ASKED_TABLE
+  ask_row "$table" || return 0
+
+  if ! read -rp "Delete this row from '$table'? This cannot be undone. [y/N] ❯ " answer ||
+    [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    print_cancelled
+    return 0
+  fi
+
+  delete_row "$table" "$ROW_KEY" || status=$?
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ Row deleted from '%s'.\n\n" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -312,7 +375,8 @@ db_menu() {
     3) handle_drop_table ;;
     4) handle_insert_row ;;
     5) handle_select_rows ;;
-    [6-7])
+    6) handle_delete_row ;;
+    7)
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;
