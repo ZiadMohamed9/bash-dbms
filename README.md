@@ -78,7 +78,7 @@ like `../x`.
 main.sh              entry point: loads modules, starts the main menu
 engine/
   database.sh        create, list, connect, drop databases
-  table.sh           create, list, drop tables; insert and select rows
+  table.sh           create, list, drop tables; insert, select, delete, update rows
 menus/
   main_menu.sh       main menu screens
   db_menu.sh         database menu screens (after connecting)
@@ -100,6 +100,6 @@ Run the tests with `bash tests/run.sh`.
 - [x] Drop table
 - [x] Insert with type and primary key validation
 - [x] Select with formatted output
-- [ ] Delete and update
+- [x] Delete and update
 - [ ] Bonus: SQL input mode
 - [ ] Bonus: GUI
