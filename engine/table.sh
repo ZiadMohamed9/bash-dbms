@@ -32,6 +32,10 @@ JQ_CODES=(
 #   cell(TABLE; I)   check the value for column I of TABLE (the parsed table
 #                    file): typed, and for the primary key (I = 0) also
 #                    non-empty and not already used
+#   wanted(COL; VALUE)  on a table: VALUE typed as column COL (the value a
+#                    filter looks for), or null when COL is "" (no filter)
+#   matches(COL; WANT)  on a row: true when there is no filter or the row's
+#                    COL equals WANT
 JQ_LIB='
   def fail($code): "" | halt_error($code);
 
@@ -49,6 +53,14 @@ JQ_LIB='
       then fail($e_dup)
       else $value
       end;
+
+  def wanted($col; $value):
+    if $col == "" then null
+    else (first(.columns[] | select(.name == $col)) // fail($e_column)) as $c
+         | $value | typed($c.type)
+    end;
+
+  def matches($col; $want): $col == "" or .[$col] == $want;
 '
 
 # require_connected_db
@@ -267,11 +279,8 @@ select_rows() {
       def line: map(tostring | gsub("[\t\r\n]"; " ")) | join("\t");
 
       (.columns | map(.name)) as $names
-      | (if $col == "" then null
-         else (first(.columns[] | select(.name == $col)) // fail($e_column)) as $c
-              | $value | typed($c.type)
-         end) as $want
+      | wanted($col; $value) as $want
       | ($names | line),
-        (.rows[] | select($col == "" or .[$col] == $want) | [.[$names[]]] | line)
+        (.rows[] | select(matches($col; $want)) | [.[$names[]]] | line)
     ' "$(table_file "$table")"
 }

@@ -217,56 +217,66 @@ handle_insert_row() {
   fi
 }
 
-# handle_select_rows
-# Ask for a table name, optionally filter by one column value, and print the
-# matching rows as a formatted table. ENTER at the table name or CTRL+D at any
-# prompt cancels.
-handle_select_rows() {
-  local table col type value output status
-  local -a lines=()
+# ask_filter TABLE
+# Ask for an optional "column = value" filter and run select_rows with it.
+# Sets FILTER_COL and FILTER_VALUE (both empty for "all rows") and
+# FILTER_LINES (select_rows' output: the header, then one line per matching
+# row). A wrong column or value is asked again. Returns 1 when the user
+# cancels (CTRL+D) or on an error asking again cannot fix.
+ask_filter() {
+  local table=$1
+  local type output status
 
-  ask_table || return 0
-  table=$ASKED_TABLE
+  FILTER_COL="" FILTER_VALUE="" FILTER_LINES=()
 
   printf "Columns: %s\n" "$(table_columns "$table" | paste -sd ' ')"
 
   while true; do
-    read -rp "Filter by column (ENTER for all rows) ❯ " col || { print_cancelled; return 0; }
-    [[ -z "$col" ]] && break
+    read -rp "Filter by column (ENTER for all rows) ❯ " FILTER_COL || { print_cancelled; return 1; }
+    [[ -z "$FILTER_COL" ]] && break
 
     status=0
-    type=$(column_type "$table" "$col") || status=$?
+    type=$(column_type "$table" "$FILTER_COL") || status=$?
     [[ "$status" -eq "$OK" ]] && break
 
     print_error "$status" Column
-    [[ "$status" -eq "$ROW_UNKNOWN_COLUMN" ]] || return 0
+    [[ "$status" -eq "$ROW_UNKNOWN_COLUMN" ]] || return 1
   done
 
   while true; do
     status=0
-    if [[ -z "$col" ]]; then
+    if [[ -z "$FILTER_COL" ]]; then
       output=$(select_rows "$table") || status=$?
     else
-      read -rp "$col ($type) = " value || { print_cancelled; return 0; }
-      output=$(select_rows "$table" "$col" "$value") || status=$?
+      read -rp "$FILTER_COL ($type) = " FILTER_VALUE || { print_cancelled; return 1; }
+      output=$(select_rows "$table" "$FILTER_COL" "$FILTER_VALUE") || status=$?
     fi
 
     [[ "$status" -eq "$OK" ]] && break
 
     print_error "$status" Column
-    [[ "$status" -eq "$ROW_TYPE_MISMATCH" ]] || return 0 # only a bad value is worth asking again
+    [[ "$status" -eq "$ROW_TYPE_MISMATCH" ]] || return 1 # only a bad value is worth asking again
   done
 
-  mapfile -t lines <<<"$output"
+  mapfile -t FILTER_LINES <<<"$output"
+}
 
-  if [[ "${#lines[@]}" -le 1 ]]; then
+# handle_select_rows
+# Ask for a table name, optionally filter by one column value, and print the
+# matching rows as a formatted table. ENTER at the table name or CTRL+D at any
+# prompt cancels.
+handle_select_rows() {
+  ask_table || return 0
+  ask_filter "$ASKED_TABLE" || return 0
+
+  if [[ "${#FILTER_LINES[@]}" -le 1 ]]; then
     printf "\n  ✗ No rows found.\n\n"
     return 0
   fi
 
   printf "\n"
-  printf "  %s\n" "${lines[@]}" | column -t -s $'\t'
-  printf "\n%d row(s) found.\n\n" "$((${#lines[@]} - 1))"
+  printf "  %s\n" "${FILTER_LINES[@]}" | column -t -s $'\t'
+  printf "\n%d row(s) found.\n\n" "$((${#FILTER_LINES[@]} - 1))"
 }
 
 # db_menu
