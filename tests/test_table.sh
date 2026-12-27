@@ -161,4 +161,32 @@ assert_equals "$([[ $? -ne 0 ]] && echo failed)" "failed" "a broken table file i
 disconnect_db
 assert_status "$DB_NOT_CONNECTED" "select while disconnected" select_rows users
 
+test_section "delete_rows"
+setup_test_db_dir
+mkdir "$SHELLDB_DIR/shop"
+connect_db shop
+create_table users id:int name:string
+for row in "1 Alice" "2 Bob" "3 Alice" "4 Carol"; do insert_row users $row; done
+
+assert_status "$OK" "delete by int column" delete_rows users id 007
+assert_equals "$(select_rows users)" $'id\tname\n1\tAlice\n2\tBob\n3\tAlice\n4\tCarol' \
+  "007 matches no row (no id 7)"
+assert_status "$OK" "delete by int column, typed" delete_rows users id 02
+assert_equals "$(select_rows users)" $'id\tname\n1\tAlice\n3\tAlice\n4\tCarol' \
+  "02 deletes id 2, other rows keep their order"
+assert_status "$OK" "delete by string column" delete_rows users name Alice
+assert_equals "$(select_rows users)" $'id\tname\n4\tCarol' "every match is deleted"
+assert_status "$OK" "no match" delete_rows users name Nobody
+assert_equals "$(select_rows users)" $'id\tname\n4\tCarol' "no match changes nothing"
+assert_status "$ROW_UNKNOWN_COLUMN" "unknown column" delete_rows users age 20
+assert_status "$ROW_TYPE_MISMATCH" "non-int value for int column" delete_rows users id abc
+assert_equals "$(select_rows users)" $'id\tname\n4\tCarol' "a failed delete changes nothing"
+assert_status "$OK" "delete all rows" delete_rows users
+assert_equals "$(select_rows users)" $'id\tname' "no filter deletes every row"
+assert_equals "$(ls -A "$SHELLDB_DIR/shop")" "users.json" "no temp file left behind"
+assert_status "$TABLE_DOES_NOT_EXIST" "missing table" delete_rows orders
+
+disconnect_db
+assert_status "$DB_NOT_CONNECTED" "delete while disconnected" delete_rows users
+
 test_summary

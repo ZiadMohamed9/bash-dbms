@@ -279,6 +279,42 @@ handle_select_rows() {
   printf "\n%d row(s) found.\n\n" "$((${#FILTER_LINES[@]} - 1))"
 }
 
+# handle_delete_rows
+# Ask for a table name and an optional filter, show how many rows match, and
+# delete them after a y/N confirmation. ENTER at the table name or CTRL+D at
+# any prompt cancels.
+handle_delete_rows() {
+  local table count answer status=0
+
+  ask_table || return 0
+  table=$ASKED_TABLE
+  ask_filter "$table" || return 0
+
+  count=$((${#FILTER_LINES[@]} - 1))
+  if [[ "$count" -eq 0 ]]; then
+    printf "\n  ✗ No rows found.\n\n"
+    return 0
+  fi
+
+  if ! read -rp "Delete $count row(s) from '$table'? This cannot be undone. [y/N] ❯ " answer ||
+    [[ ! "$answer" =~ ^[Yy]$ ]]; then
+    print_cancelled
+    return 0
+  fi
+
+  if [[ -z "$FILTER_COL" ]]; then
+    delete_rows "$table" || status=$?
+  else
+    delete_rows "$table" "$FILTER_COL" "$FILTER_VALUE" || status=$?
+  fi
+
+  if [[ "$status" -eq "$OK" ]]; then
+    printf "\n  ✓ %d row(s) deleted from '%s'.\n\n" "$count" "$table"
+  else
+    print_error "$status" Table
+  fi
+}
+
 # db_menu
 # The screen shown while connected to CURRENT_DB. Returns when the user
 # picks "Back" or presses CTRL+D; the caller disconnects.
@@ -312,7 +348,8 @@ db_menu() {
     3) handle_drop_table ;;
     4) handle_insert_row ;;
     5) handle_select_rows ;;
-    [6-7])
+    6) handle_delete_rows ;;
+    7)
       # Not built yet.
       printf "\n  ! %s is not implemented yet.\n\n" "${options[option - 1]}"
       ;;

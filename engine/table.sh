@@ -284,3 +284,19 @@ select_rows() {
         (.rows[] | select(matches($col; $want)) | [.[$names[]]] | line)
     ' "$(table_file "$table")"
 }
+
+# delete_rows TABLE [COLUMN VALUE]
+# Delete TABLE's rows where COLUMN equals VALUE (compared as COLUMN's type),
+# or every row when no filter is given. Matching no row is not an error.
+delete_rows() {
+  local table=${1:-}
+
+  table_exists "$table" || return $?
+  shift
+  [[ $# -eq 0 || $# -eq 2 ]] || return 1
+
+  update_table "$table" "${JQ_CODES[@]}" --arg col "${1:-}" --arg value "${2:-}" "$JQ_LIB"'
+      wanted($col; $value) as $want
+      | .rows |= map(select(matches($col; $want) | not))
+    '
+}
