@@ -1,158 +1,77 @@
 #!/usr/bin/env bash
+#
+# The main menu and its database screens.
+#
 
 handle_create_db() {
-  local new_db
-  local status=0
+  local name
 
-  # CTRL+D at this prompt: go back to the menu instead of crashing.
-  if ! read -rp "New Database Name ❯ " new_db; then
-    printf "\n"
-    return 0
-  fi
+  read -rp "New database name ❯ " name && [[ -n "$name" ]] || return 0
 
-  create_db "$new_db" || status=$?
-
-  if [[ "$status" -eq "$OK" ]]; then
-    printf "\n  ✓ '%s' created successfully!\n\n" "$new_db"
-  else
-    printf "\n  ✗ %s\n\n" "$(error_message "$status" Database)"
-  fi
+  create_db "$name" && print_ok "Database '$name' created."
+  ui_pause
 }
 
 handle_list_dbs() {
-  local -a databases
-  local i
+  local -a dbs=()
+  mapfile -t dbs < <(list_dbs)
 
-  # The exit status of a process substitution is lost, so decide
-  # "empty" from the array itself rather than from list_dbs's code.
-  mapfile -t databases < <(list_dbs)
-
-  if [[ "${#databases[@]}" -eq 0 ]]; then
-    printf "\n  ✗ No databases found.\n\n"
-    return 0
+  if ((${#dbs[@]} == 0)); then
+    print_fail "No databases found."
+  else
+    print_grid "${dbs[@]}"
+    printf '\n  %d database(s).\n\n' "${#dbs[@]}"
   fi
-
-  printf "\nAvailable databases\n\n"
-  {
-    printf "  #\tDatabase Name\n"
-
-    for ((i = 0; i < ${#databases[@]}; i++)); do
-      printf "  %d\t%s\n" "$((i + 1))" "${databases[i]}"
-    done
-  } | column -t -s $'\t'
-
-  printf "\n%d database(s) found.\n\n" "${#databases[@]}"
+  ui_pause
 }
 
-# choose_db
-# Show the numbered databases and let the user pick one by number.
-# Sets CHOSEN_DB on success. Returns 1 when there is nothing to choose
-# or the user backs out (ENTER or CTRL+D), so callers can simply
-# `choose_db || return 0`.
+# choose_db TITLE
+# Let the user pick a database; sets CHOSEN. Returns 1 if there is none or
+# the user cancels.
 choose_db() {
-  local -a databases
-  local i option
+  local -a dbs=()
+  mapfile -t dbs < <(list_dbs)
 
-  CHOSEN_DB="" # never hand back a choice from an earlier call
-
-  mapfile -t databases < <(list_dbs)
-
-  if [[ "${#databases[@]}" -eq 0 ]]; then
-    printf "\n  ✗ No databases found.\n\n"
+  if ((${#dbs[@]} == 0)); then
+    print_fail "No databases found."
+    ui_pause
     return 1
   fi
 
-  printf "\nAvailable databases\n\n"
-  {
-    printf "  #\tDatabase Name\n"
-
-    for ((i = 0; i < ${#databases[@]}; i++)); do
-      printf "  %d\t%s\n" "$((i + 1))" "${databases[i]}"
-    done
-  } | column -t -s $'\t'
-
-  printf "\nEnter the number of the database to select it, or press ENTER to cancel.\n"
-
-  while true; do
-    if ! read -rp "$APP_PROMPT" option || [[ -z "$option" ]]; then
-      printf "\n"
-      return 1
-    fi
-
-    if [[ "$option" =~ ^[1-9][0-9]*$ ]] && ((option >= 1 && option <= ${#databases[@]})); then
-      CHOSEN_DB="${databases[option - 1]}"
-      return 0
-    else
-      printf "\n! Invalid selection. Please try again.\n\n"
-    fi
-  done
+  choose_name "$1" "${dbs[@]}"
 }
 
 handle_connect_db() {
-  local status=0
-
-  choose_db || return 0
-
-  connect_db "$CHOSEN_DB" || status=$?
-
-  if [[ "$status" -ne "$OK" ]]; then
-    printf "\n  ✗ %s\n\n" "$(error_message "$status" Database)"
-    return 0
-  fi
+  choose_db "Connect to which database?" || return 0
+  connect_db "$CHOSEN" || { ui_pause; return 0; }
 
   db_menu
   disconnect_db
 }
 
 handle_drop_db() {
-  local db_name answer
-  local status=0
+  local name
 
-  choose_db || return 0
-  db_name=$CHOSEN_DB
+  choose_db "Drop which database?" || return 0
+  name=$CHOSEN
 
-  if ! read -rp "Delete '$db_name' and all its data? This cannot be undone. [y/N] ❯ " answer; then
-    printf "\n"
-    return 0
-  fi
+  ui_confirm "Delete '$name' and all its tables? This cannot be undone." || return 0
+  drop_db "$name" && print_ok "Database '$name' dropped."
+  ui_pause
+}
 
-  if [[ ! "$answer" =~ ^[Yy]$ ]]; then
-    printf "\n  Cancelled.\n\n"
-    return 0
-  fi
-
-  drop_db "$db_name" || status=$?
-
-  if [[ "$status" -eq "$OK" ]]; then
-    printf "\n  ✓ '%s' dropped.\n\n" "$db_name"
-  else
-    printf "\n  ✗ %s\n\n" "$(error_message "$status" Database)"
-  fi
+print_banner() {
+  cat <<'BANNER'
+  ╔════════════════════════════════════════════╗
+  ║                  ShellDB                   ║
+  ║         DATABASE MANAGEMENT SYSTEM         ║
+  ║    Your data. Your shell. Your control.    ║
+  ╚════════════════════════════════════════════╝
+BANNER
+  printf '  %sVersion %s · Built with Bash%s\n\n' "$DIM" "$APP_VERSION" "$RESET"
 }
 
 main_menu() {
-  clear
-  cat <<'EOF'
-╔════════════════════════════════════════════╗
-║                                            ║
-║                 ShellDB                    ║
-║                                            ║
-║         DATABASE MANAGEMENT SYSTEM         ║
-║                                            ║
-║    Your data. Your shell. Your control.    ║
-║                                            ║
-╚════════════════════════════════════════════╝
-EOF
-
-  echo
-  echo "  Version: $APP_VERSION"
-  echo "  Built with Bash"
-  echo
-  echo "  Welcome, ShellDB is ready!"
-  echo
-  echo "━━━━━━━━━━━━━━━━━ MAIN MENU ━━━━━━━━━━━━━━━━━"
-  echo
-
   local options=(
     "Create Database"
     "List Databases"
@@ -160,27 +79,20 @@ EOF
     "Drop Database"
     "Exit"
   )
-  local option
 
   while true; do
-    for ((i = 0; i < ${#options[@]}; i++)); do
-      printf "%d) %s\n" "$((i + 1))" "${options[$i]}"
-    done
-    printf "\n"
+    ui_screen "$APP_NAME"
+    print_banner
+    ask_menu "${options[@]}" || break
 
-    read -rp "$APP_PROMPT" option || break # if user pressed CTRL+D, break the loop
-
-    case "$option" in
+    case "$CHOICE" in
     1) handle_create_db ;;
     2) handle_list_dbs ;;
     3) handle_connect_db ;;
     4) handle_drop_db ;;
     5) break ;;
-    *)
-      printf "\n! Invalid selection. Please try again.\n\n"
-      ;;
     esac
   done
 
-  printf "\nGoodbye!\n"
+  printf '\nGoodbye!\n'
 }
