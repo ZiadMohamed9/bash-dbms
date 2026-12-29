@@ -116,13 +116,15 @@ create_table() {
 # list_tables
 # Print the name of every table in the connected database, one per line.
 list_tables() {
-  # TODO:
-  # 1. require_db.
-  # 2. Loop over "$SHELLDB_DIR/$CURRENT_DB"/*.meta; skip when not a file
-  #    (no match leaves the pattern as text, see list_dbs).
-  # 3. Print the file name without its folder and ".meta":
-  #    ${file##*/} then ${name%.meta}.
-  todo list_tables
+  local file name
+
+  require_db || return 1
+
+  for file in "$SHELLDB_DIR"/"$CURRENT_DB"/*.meta; do
+    [[ -f "$file" ]] || continue # no match: the pattern stays as literal text
+    name=${file##*/}
+    printf "%s\n" "${name%.meta}"
+  done
 }
 
 # drop_table TABLE
