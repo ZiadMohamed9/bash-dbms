@@ -72,41 +72,68 @@ table_exists() {
 #   create_table users id:int name age:int
 # A column without a type is a string. The first column is the primary key.
 create_table() {
-  # TODO:
-  # 1. require_db, then validate_name "$1" Table.
-  # 2. Fail with "Table '...' already exists." if its .meta file exists.
-  # 3. shift; fail with "A table needs at least one column." if no columns.
-  # 4. For each column spec:
-  #      name=${spec%%:*}
-  #      type=string, or ${spec#*:} when the spec contains ":"
-  #    - validate_name "$name" Column
-  #    - type must be int or string
-  #    - name not seen before (keep a `local -A seen=()`)
-  #    Collect the "name:type" lines in an array.
-  # 5. Only when every column is valid: write the lines to .meta
-  #    (printf '%s\n' "${lines[@]}" > file) and create an empty .data (: > file).
-  todo create_table
+  local table=${1:-}
+  local -a lines=()
+  local -A seen=()
+
+  require_db || return 1
+  validate_name "$table" Table || return 1
+  if [[ -f "$(meta_file "$table")" ]]; then
+    fail "Table '$table' already exists."
+    return 1
+  fi
+
+  shift
+  if (($# == 0)); then
+    fail "A table needs at least one column."
+    return 1
+  fi
+
+  # Check every column before writing anything.
+  local col name type
+  for col in "$@"; do
+    IFS=: read -r name type <<<"$col"
+    type=${type:-string}
+
+    validate_name "$name" Column || return 1
+    if [[ ! $type =~ ^(int|string)$ ]]; then
+      fail "Column type must be int or string, not '$type'."
+      return 1
+    fi
+    if [[ -v seen[$name] ]]; then
+      fail "Duplicate column '$name'."
+      return 1
+    fi
+
+    seen[$name]=1
+    lines+=("$name:$type")
+  done
+
+  printf '%s\n' "${lines[@]}" >"$(meta_file "$table")" &&
+    touch "$(data_file "$table")"
 }
 
 # list_tables
 # Print the name of every table in the connected database, one per line.
 list_tables() {
-  # TODO:
-  # 1. require_db.
-  # 2. Loop over "$SHELLDB_DIR/$CURRENT_DB"/*.meta; skip when not a file
-  #    (no match leaves the pattern as text, see list_dbs).
-  # 3. Print the file name without its folder and ".meta":
-  #    ${file##*/} then ${name%.meta}.
-  todo list_tables
+  local file name
+
+  require_db || return 1
+
+  for file in "$SHELLDB_DIR"/"$CURRENT_DB"/*.meta; do
+    [[ -f "$file" ]] || continue # no match: the pattern stays as literal text
+    name=${file##*/}
+    printf "%s\n" "${name%.meta}"
+  done
 }
 
 # drop_table TABLE
 # Delete TABLE's two files.
 drop_table() {
-  # TODO:
-  # 1. table_exists "$1" (it validates the name, so rm stays in the database).
-  # 2. rm -f -- the .meta and the .data file.
-  todo drop_table
+  local table=${1:-}
+
+  table_exists "$table" || return 1
+  rm -f -- "$(meta_file "$table")" "$(data_file "$table")"
 }
 
 # table_columns TABLE
