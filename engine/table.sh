@@ -130,10 +130,10 @@ list_tables() {
 # drop_table TABLE
 # Delete TABLE's two files.
 drop_table() {
-  # TODO:
-  # 1. table_exists "$1" (it validates the name, so rm stays in the database).
-  # 2. rm -f -- the .meta and the .data file.
-  todo drop_table
+  local table=${1:-}
+
+  table_exists "$table" || return 1
+  rm -f -- "$(meta_file "$table")" "$(data_file "$table")"
 }
 
 # table_columns TABLE
