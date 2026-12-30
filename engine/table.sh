@@ -244,7 +244,8 @@ select_rows() {
   fi
 
   cut -d: -f1 "$meta" | paste -sd:
-  awk -F: -v c="$num" -v v="$value" '$c == v' "$data"
+  # $c "" compares as text: awk would otherwise treat 1 and 01 as equal.
+  awk -F: -v c="$num" -v v="$value" '$c "" == v' "$data"
 }
 
 # delete_row TABLE KEY
@@ -261,7 +262,7 @@ delete_row() {
     return 1
   fi
 
-  awk -F: -v k="$key" '$1 != k' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
+  awk -F: -v k="$key" '$1 "" != k' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }
 
 # update_row TABLE KEY COLUMN VALUE
@@ -290,5 +291,5 @@ update_row() {
   fi
 
   awk -F: -v OFS=: -v k="$key" -v c="$num" -v v="$value" \
-    '$1 == k { $c = v } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
+    '$1 "" == k { $c = v } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }
