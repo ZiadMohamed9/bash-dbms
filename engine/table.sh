@@ -290,6 +290,7 @@ update_row() {
     check_value "$table" "$((num - 1))" "$value" || return 1
   fi
 
-  awk -F: -v OFS=: -v k="$key" -v c="$num" -v v="$value" \
-    '$1 "" == k { $c = v } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
+  # The value goes through the environment: awk -v would turn \n into a newline.
+  v=$value awk -F: -v OFS=: -v k="$key" -v c="$num" \
+    '$1 "" == k { $c = ENVIRON["v"] } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }
