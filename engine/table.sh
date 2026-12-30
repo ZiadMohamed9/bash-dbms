@@ -21,17 +21,6 @@
 # Every function prints its own error message (with `fail`, lib/validate.sh)
 # and returns 1 on failure, 0 on success.
 #
-# TODO: the operations below are not written yet. Each says what it must do,
-# step by step, and which commands help. Until it is written it calls `todo`,
-# so the app runs and tells you what is missing.
-#
-
-# todo FUNCTION
-# Placeholder for an operation that isn't written yet.
-todo() {
-  fail "TODO: $1 is not written yet."
-  return 1
-}
 
 # meta_file TABLE / data_file TABLE
 # Print the path of TABLE's files in the connected database.
