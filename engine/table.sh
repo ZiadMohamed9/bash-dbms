@@ -139,10 +139,10 @@ drop_table() {
 # table_columns TABLE
 # Print TABLE's columns in order, one per line, as name:type.
 table_columns() {
-  # TODO:
-  # 1. table_exists "$1".
-  # 2. Print the .meta file (cat).
-  todo table_columns
+  local table=${1:-}
+
+  table_exists "$table" || return 1
+  cat "$(meta_file "$table")"
 }
 
 # check_value TABLE INDEX VALUE
@@ -150,68 +150,138 @@ table_columns() {
 # Used by insert_row and update_row. Messages name the column, e.g.
 # "age: must be a whole number."
 check_value() {
-  # TODO:
-  # 1. Read column INDEX's line from .meta: name and type
-  #    (mapfile -t cols < file, then ${cols[INDEX]%%:*} / ${cols[INDEX]#*:}).
-  # 2. VALUE must not contain ":" ([[ "$value" == *:* ]]).
-  # 3. int columns: VALUE must match ^-?[0-9]+$ ([[ =~ ]]).
-  # 4. INDEX 0 (primary key):
-  #    - not empty;
-  #    - not already used: the first field of every .data line is a key
-  #      (cut -d: -f1 file | grep -qxF -- "$value").
-  todo check_value
+  local table=${1:-} index=${2:-} value=${3:-}
+
+  local -a cols=()
+
+  mapfile -t cols <"$(meta_file "$table")"
+
+  local name=${cols[index]%%:*}
+  local type=${cols[index]#*:}
+
+  if [[ "$value" == *:* ]]; then
+    fail "$name: value cannot contain ':'."
+    return 1
+  fi
+
+  if [[ "$type" == int && ! "$value" =~ ^-?[0-9]+$ ]]; then
+    fail "$name: must be a whole number."
+    return 1
+  fi
+
+  if ((index == 0)); then
+    if [[ -z "$value" ]]; then
+      fail "$name: primary key cannot be empty."
+      return 1
+    fi
+
+    if cut -d: -f1 "$(data_file "$table")" | grep -qxF -- "$value"; then
+      fail "$name: '$value' already exists."
+      return 1
+    fi
+  fi
+
+  return 0
 }
 
 # insert_row TABLE VALUE...
 # Append one row; VALUEs are in column order.
 insert_row() {
-  # TODO:
-  # 1. table_exists "$1", then shift.
-  # 2. The number of VALUEs must equal the number of columns (lines of .meta),
-  #    else fail with e.g. "Give 3 values: id name age".
-  # 3. check_value each VALUE with its index; stop at the first failure.
-  # 4. Append the VALUEs joined by ":" to .data:
-  #    (IFS=:; printf '%s\n' "$*") >> file   - "$*" joins with IFS's first char.
-  todo insert_row
+  local table=${1:-}
+
+  table_exists "$table" || return 1
+  shift
+
+  local -a cols=()
+  mapfile -t cols <"$(meta_file "$table")"
+
+  if (($# != ${#cols[@]})); then
+    local expected
+    expected=$(cut -d: -f1 "$(meta_file "$table")" | paste -sd' ')
+    fail "Give ${#cols[@]} values: $expected"
+    return 1
+  fi
+
+  local i=0 value
+  for value in "$@"; do
+    check_value "$table" "$i" "$value" || return 1
+    i=$((i + 1))
+  done
+
+  (IFS=:; printf '%s\n' "$*") >>"$(data_file "$table")"
+
+  return 0
 }
 
 # select_rows TABLE [COLUMN VALUE]
 # Print a header line (the column names joined by ":"), then every row, or
 # only the rows where COLUMN equals VALUE. print_box draws this as a table.
 select_rows() {
-  # TODO:
-  # 1. table_exists "$1".
-  # 2. Header: the names from .meta joined by ":" (cut -d: -f1 file | paste -sd:).
-  # 3. No COLUMN: print the whole .data file (cat).
-  # 4. With COLUMN: find its number in .meta (1 = first line; fail with
-  #    "Column '...' does not exist." if missing, e.g. grep -n "^$col:"),
-  #    then print the matching rows:
-  #    awk -F: -v c="$num" -v v="$value" '$c == v' file
-  todo select_rows
+  local table=${1:-} col=${2:-} value=${3:-}
+  local meta data num
+
+  table_exists "$table" || return 1
+  meta=$(meta_file "$table")
+  data=$(data_file "$table")
+
+  if (($# < 2)); then
+    cut -d: -f1 "$meta" | paste -sd:
+    cat "$data"
+    return 0
+  fi
+
+  num=$(grep -n -- "^${col}:" "$meta" | cut -d: -f1)
+  if [[ -z "$num" ]]; then
+    fail "Column '$col' does not exist."
+    return 1
+  fi
+
+  cut -d: -f1 "$meta" | paste -sd:
+  awk -F: -v c="$num" -v v="$value" '$c == v' "$data"
 }
 
 # delete_row TABLE KEY
 # Delete the row whose primary key is KEY.
 delete_row() {
-  # TODO:
-  # 1. table_exists "$1".
-  # 2. Fail with "No row with key '...'." if KEY isn't a key
-  #    (cut -d: -f1 | grep -qxF, as in check_value).
-  # 3. Keep every other line, through a temporary file:
-  #    awk -F: -v k="$key" '$1 != k' file > file.tmp && mv file.tmp file
-  todo delete_row
+  local table=${1:-} key=${2:-}
+  local data
+
+  table_exists "$table" || return 1
+  data=$(data_file "$table")
+
+  if ! cut -d: -f1 "$data" | grep -qxF -- "$key"; then
+    fail "No row with key '$key'."
+    return 1
+  fi
+
+  awk -F: -v k="$key" '$1 != k' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }
 
 # update_row TABLE KEY COLUMN VALUE
 # Set COLUMN to VALUE in the row whose primary key is KEY.
 update_row() {
-  # TODO:
-  # 1. table_exists "$1"; fail if KEY isn't a key (as in delete_row).
-  # 2. Find COLUMN's number in .meta (as in select_rows).
-  # 3. check_value with index (number - 1). For the primary key, a VALUE equal
-  #    to KEY is fine (the row keeps its own key): skip the check then.
-  # 4. Rewrite that field in that row, through a temporary file:
-  #    awk -F: -v OFS=: -v k="$key" -v c="$num" -v v="$value" \
-  #      '$1 == k { $c = v } 1' file > file.tmp && mv file.tmp file
-  todo update_row
+  local table=${1:-} key=${2:-} col=${3:-} value=${4:-}
+  local meta data num
+
+  table_exists "$table" || return 1
+  meta=$(meta_file "$table")
+  data=$(data_file "$table")
+
+  if ! cut -d: -f1 "$data" | grep -qxF -- "$key"; then
+    fail "No row with key '$key'."
+    return 1
+  fi
+
+  num=$(grep -n -- "^${col}:" "$meta" | cut -d: -f1)
+  if [[ -z "$num" ]]; then
+    fail "Column '$col' does not exist."
+    return 1
+  fi
+
+  if ((num != 1)) || [[ "$value" != "$key" ]]; then
+    check_value "$table" "$((num - 1))" "$value" || return 1
+  fi
+
+  awk -F: -v OFS=: -v k="$key" -v c="$num" -v v="$value" \
+    '$1 == k { $c = v } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }
