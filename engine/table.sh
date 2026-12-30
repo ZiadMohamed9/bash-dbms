@@ -67,6 +67,13 @@ table_exists() {
   fi
 }
 
+# key_exists TABLE KEY
+# Succeed when a row of TABLE has the primary key KEY; prints nothing.
+# grep has no -q: it would stop early and, under pipefail, fail the pipe.
+key_exists() {
+  cut -d: -f1 "$(data_file "$1")" | grep -xF -- "$2" >/dev/null
+}
+
 # create_table TABLE NAME[:TYPE]...
 # Create TABLE with the given columns, e.g.
 #   create_table users id:int name age:int
@@ -175,7 +182,7 @@ check_value() {
       return 1
     fi
 
-    if cut -d: -f1 "$(data_file "$table")" | grep -qxF -- "$value"; then
+    if key_exists "$table" "$value"; then
       fail "$name: '$value' already exists."
       return 1
     fi
@@ -249,7 +256,7 @@ delete_row() {
   table_exists "$table" || return 1
   data=$(data_file "$table")
 
-  if ! cut -d: -f1 "$data" | grep -qxF -- "$key"; then
+  if ! key_exists "$table" "$key"; then
     fail "No row with key '$key'."
     return 1
   fi
@@ -267,7 +274,7 @@ update_row() {
   meta=$(meta_file "$table")
   data=$(data_file "$table")
 
-  if ! cut -d: -f1 "$data" | grep -qxF -- "$key"; then
+  if ! key_exists "$table" "$key"; then
     fail "No row with key '$key'."
     return 1
   fi
