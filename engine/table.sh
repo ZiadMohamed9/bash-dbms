@@ -21,17 +21,6 @@
 # Every function prints its own error message (with `fail`, lib/validate.sh)
 # and returns 1 on failure, 0 on success.
 #
-# TODO: the operations below are not written yet. Each says what it must do,
-# step by step, and which commands help. Until it is written it calls `todo`,
-# so the app runs and tells you what is missing.
-#
-
-# todo FUNCTION
-# Placeholder for an operation that isn't written yet.
-todo() {
-  fail "TODO: $1 is not written yet."
-  return 1
-}
 
 # meta_file TABLE / data_file TABLE
 # Print the path of TABLE's files in the connected database.
@@ -65,6 +54,13 @@ table_exists() {
     fail "Table '$table' does not exist."
     return 1
   fi
+}
+
+# key_exists TABLE KEY
+# Succeed when a row of TABLE has the primary key KEY; prints nothing.
+# grep has no -q: it would stop early and, under pipefail, fail the pipe.
+key_exists() {
+  cut -d: -f1 "$(data_file "$1")" | grep -xF -- "$2" >/dev/null
 }
 
 # create_table TABLE NAME[:TYPE]...
@@ -175,7 +171,7 @@ check_value() {
       return 1
     fi
 
-    if cut -d: -f1 "$(data_file "$table")" | grep -qxF -- "$value"; then
+    if key_exists "$table" "$value"; then
       fail "$name: '$value' already exists."
       return 1
     fi
@@ -237,7 +233,8 @@ select_rows() {
   fi
 
   cut -d: -f1 "$meta" | paste -sd:
-  awk -F: -v c="$num" -v v="$value" '$c == v' "$data"
+  # $c "" compares as text: awk would otherwise treat 1 and 01 as equal.
+  awk -F: -v c="$num" -v v="$value" '$c "" == v' "$data"
 }
 
 # delete_row TABLE KEY
@@ -249,12 +246,12 @@ delete_row() {
   table_exists "$table" || return 1
   data=$(data_file "$table")
 
-  if ! cut -d: -f1 "$data" | grep -qxF -- "$key"; then
+  if ! key_exists "$table" "$key"; then
     fail "No row with key '$key'."
     return 1
   fi
 
-  awk -F: -v k="$key" '$1 != k' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
+  awk -F: -v k="$key" '$1 "" != k' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }
 
 # update_row TABLE KEY COLUMN VALUE
@@ -267,7 +264,7 @@ update_row() {
   meta=$(meta_file "$table")
   data=$(data_file "$table")
 
-  if ! cut -d: -f1 "$data" | grep -qxF -- "$key"; then
+  if ! key_exists "$table" "$key"; then
     fail "No row with key '$key'."
     return 1
   fi
@@ -282,6 +279,7 @@ update_row() {
     check_value "$table" "$((num - 1))" "$value" || return 1
   fi
 
-  awk -F: -v OFS=: -v k="$key" -v c="$num" -v v="$value" \
-    '$1 == k { $c = v } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
+  # The value goes through the environment: awk -v would turn \n into a newline.
+  v=$value awk -F: -v OFS=: -v k="$key" -v c="$num" \
+    '$1 "" == k { $c = ENVIRON["v"] } 1' "$data" >"$data.tmp" && mv -- "$data.tmp" "$data"
 }

@@ -74,7 +74,7 @@ like `../x`.
 main.sh              entry point: loads modules, starts the main menu
 engine/
   database.sh        create, list, connect, drop databases
-  table.sh           table operations (skeleton: see the TODOs)
+  table.sh           create, list, drop tables; insert, select, delete, update rows
 menus/
   main_menu.sh       main menu screens
   db_menu.sh         database menu screens (after connecting)
@@ -88,10 +88,6 @@ lib/
 
 - [x] Database operations (create, list, connect, drop)
 - [x] Menus and screens for every table operation
-- [ ] Table engine (`engine/table.sh`), each function is a TODO:
-  - [ ] `create_table`, `list_tables`, `drop_table`, `table_columns`
-  - [ ] `check_value`, `insert_row`
-  - [ ] `select_rows`
-  - [ ] `delete_row`, `update_row`
+- [x] Table operations (create, list, drop, insert, select, delete, update)
 - [ ] Bonus: SQL input mode
 - [ ] Bonus: GUI
