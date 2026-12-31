@@ -21,7 +21,13 @@ source "$SCRIPT_DIR/engine/database.sh"
 source "$SCRIPT_DIR/engine/table.sh"
 source "$SCRIPT_DIR/menus/db_menu.sh"
 source "$SCRIPT_DIR/menus/main_menu.sh"
+source "$SCRIPT_DIR/menus/sql_mode.sh"
 
 trap 'printf "\nGoodbye!\n"; exit 0' INT
 
-main_menu
+# ./main.sh --sql: type SQL statements instead of using the menus.
+if [[ "${1:-}" == --sql ]]; then
+  sql_mode
+else
+  main_menu
+fi

@@ -43,3 +43,22 @@ split_words() {
 
   return 0
 }
+
+# sql_tokenize LINE
+# Split an SQL statement into the array TOKENS:
+#   INSERT INTO users VALUES (1, 'Mohamed Mostafa', 30);
+#   ->  INSERT | INTO | users | VALUES | ( | 1 | , | Mohamed Mostafa | , | 30 | ) | ;
+#   SELECT * FROM users WHERE name=''
+#   ->  SELECT | * | FROM | users | WHERE | name | = | (empty)
+# Spaces and tabs separate tokens. ( ) , = ; are tokens of their own, even
+# with no spaces around them. Quotes group words and are removed. Fails when
+# a quote is left open.
+sql_tokenize() {
+  # TODO:
+  # 1. Start from a copy of split_words, filling TOKENS instead of WORDS.
+  # 2. Add one branch before the last `else`: when ch is one of ( ) , = ;
+  #    (outside quotes): end the current word (as for a space), then add ch
+  #    as a token of its own: TOKENS+=("$ch").
+  #    Hint: [[ "$ch" == [\(\),=\;] ]]
+  todo sql_tokenize
+}
