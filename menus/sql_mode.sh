@@ -195,10 +195,8 @@ sql_drop() {
 # sql_use
 #   USE name
 sql_use() {
-  # TODO:
-  # 1. expect_end 1, then connect_db "${TOKENS[1]}".
-  # 2. print_ok "Connected to '...'." (the prompt then shows the database).
-  todo sql_use
+  expect_end 1 || return 1
+  connect_db "${TOKENS[1]:-}"
 }
 
 # sql_show
