@@ -203,14 +203,35 @@ sql_use() {
 #   SHOW DATABASES
 #   SHOW TABLES
 sql_show() {
-  # TODO:
-  # 1. expect_end 1.
-  # 2. DATABASES: mapfile -t names < <(list_dbs).
-  #    TABLES: mapfile -t names < <(list_tables) (it fails when not connected:
-  #    check with require_db first).
-  #    Anything else: fail "Expected DATABASES or TABLES after 'SHOW'."
-  # 3. print_grid "${names[@]}", or print_fail "No ... found." when empty.
-  todo sql_show
+  local object=${TOKENS[1]:-} what output
+  local -a names=()
+
+  # $(...) keeps the exit status, so a failure (e.g. not connected) stops here.
+  case "${object^^}" in
+  DATABASES)
+    expect_end 1 || return 1
+    what=database
+    output=$(list_dbs) || return 1
+    ;;
+  TABLES)
+    expect_end 1 || return 1
+    what=table
+    output=$(list_tables) || return 1
+    ;;
+  *)
+    fail "Expected DATABASES or TABLES after 'SHOW'."
+    return 1
+    ;;
+  esac
+
+  if [[ -z "$output" ]]; then
+    print_fail "No ${what}s found."
+  else
+    mapfile -t names <<<"$output"
+    printf "\n"
+    print_grid "${names[@]}"
+    printf '\n  %d %s(s).\n\n' "${#names[@]}" "$what"
+  fi
 }
 
 # sql_insert
