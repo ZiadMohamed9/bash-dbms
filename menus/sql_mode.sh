@@ -174,13 +174,22 @@ sql_create() {
 #   DROP DATABASE name
 #   DROP TABLE name
 sql_drop() {
-  # TODO:
-  # 1. expect_end 2; the name is TOKENS[2].
-  # 2. DATABASE: drop_db (it disconnects when it was the current one).
-  #    TABLE: drop_table.
-  #    Anything else: fail "Expected DATABASE or TABLE after 'DROP'."
-  # 3. print_ok "Database '...' dropped." / "Table '...' dropped."
-  todo sql_drop
+  local object=${TOKENS[1]:-}
+
+  case "${object^^}" in
+  DATABASE)
+    expect_end 2 || return 1
+    drop_db "${TOKENS[2]:-}" && print_ok "Database '${TOKENS[2]}' dropped."
+    ;;
+  TABLE)
+    expect_end 2 || return 1
+    drop_table "${TOKENS[2]:-}" && print_ok "Table '${TOKENS[2]}' dropped."
+    ;;
+  *)
+    fail "Expected DATABASE or TABLE after 'DROP'."
+    return 1
+    ;;
+  esac
 }
 
 # sql_use
