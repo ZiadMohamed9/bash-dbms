@@ -54,11 +54,35 @@ split_words() {
 # with no spaces around them. Quotes group words and are removed. Fails when
 # a quote is left open.
 sql_tokenize() {
-  # TODO:
-  # 1. Start from a copy of split_words, filling TOKENS instead of WORDS.
-  # 2. Add one branch before the last `else`: when ch is one of ( ) , = ;
-  #    (outside quotes): end the current word (as for a space), then add ch
-  #    as a token of its own: TOKENS+=("$ch").
-  #    Hint: [[ "$ch" == [\(\),=\;] ]]
-  todo sql_tokenize
+  local line=$1 token="" quote="" in_word=0 ch i
+
+  TOKENS=()
+
+  for ((i = 0; i < ${#line}; i++)); do
+    ch=${line:i:1}
+
+    if [[ -n "$quote" ]]; then
+      if [[ "$ch" == "$quote" ]]; then quote=""; else token+=$ch; fi
+    elif [[ "$ch" == '"' || "$ch" == "'" ]]; then
+      quote=$ch
+      in_word=1
+    elif [[ "$ch" == ' ' || "$ch" == $'\t' || "$ch" == [\(\),=\;] ]]; then
+      if ((in_word)); then
+        TOKENS+=("$token")
+        token="" in_word=0
+      fi
+      if [[ "$ch" == [\(\),=\;] ]]; then TOKENS+=("$ch"); fi
+    else
+      token+=$ch
+      in_word=1
+    fi
+  done
+
+  if [[ -n "$quote" ]]; then
+    fail "Unmatched quote."
+    return 1
+  fi
+  ((in_word)) && TOKENS+=("$token")
+
+  return 0
 }

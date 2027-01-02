@@ -15,8 +15,8 @@
 # handler by the first word, and each handler checks the tokens by position
 # and calls the engine, the same functions the menus use.
 #
-# TODO: sql_tokenize and the sql_* handlers are not written yet. Each says
-# what it must do; until it is written it calls `todo`.
+# TODO: the sql_* handlers still calling `todo` are not written yet. Each
+# says what it must do.
 #
 
 # todo FUNCTION
@@ -121,51 +121,117 @@ expect_end() {
 #   CREATE DATABASE name
 #   CREATE TABLE name ( col type , col type , ... )
 sql_create() {
-  # TODO:
-  # 1. DATABASE: expect_end 2, then create_db "${TOKENS[2]}";
-  #    print_ok "Database '...' created."
-  # 2. TABLE: TOKENS[2] is the name, expect 3 "(".
-  #    From index 4, read pairs: a column name, its type, then "," or ")".
-  #    Build specs like "id:int" in an array; stop at ")", then expect_end.
-  #    create_table "$table" "${specs[@]}"; print_ok "Table '...' created."
-  # 3. Anything else: fail "Expected DATABASE or TABLE after 'CREATE'."
-  todo sql_create
+  local object=${TOKENS[1]:-}
+
+  case "${object^^}" in
+  DATABASE)
+    expect_end 2 || return 1
+    create_db "${TOKENS[2]:-}" && print_ok "Database '${TOKENS[2]}' created."
+    ;;
+  TABLE)
+    local table=${TOKENS[2]:-} i=4 name type
+    local -a specs=()
+
+    if [[ -z "$table" || "$table" == "(" ]]; then
+      fail "Expected a table name after '${TOKENS[1]}'."
+      return 1
+    fi
+    expect 3 "(" || return 1
+
+    # Each column is "name type" or just "name", then "," or ")".
+    while true; do
+      name=${TOKENS[i]:-}
+      type=string
+      if [[ -z "$name" || "$name" == "," || "$name" == ")" ]]; then
+        fail "Expected a column name after '${TOKENS[i - 1]}'."
+        return 1
+      fi
+      i=$((i + 1))
+
+      # A type is there unless the column ends right after the name.
+      if [[ "${TOKENS[i]:-}" != "," && "${TOKENS[i]:-}" != ")" ]]; then
+        type=${TOKENS[i]:-}
+        i=$((i + 1))
+      fi
+      specs+=("$name:${type,,}")
+
+      [[ "${TOKENS[i]:-}" == ")" ]] && break
+      expect "$i" "," || return 1
+      i=$((i + 1))
+    done
+    expect_end "$i" || return 1
+
+    create_table "$table" "${specs[@]}" && print_ok "Table '$table' created."
+    ;;
+  *)
+    fail "Expected DATABASE or TABLE after 'CREATE'."
+    return 1
+    ;;
+  esac
 }
 
 # sql_drop
 #   DROP DATABASE name
 #   DROP TABLE name
 sql_drop() {
-  # TODO:
-  # 1. expect_end 2; the name is TOKENS[2].
-  # 2. DATABASE: drop_db (it disconnects when it was the current one).
-  #    TABLE: drop_table.
-  #    Anything else: fail "Expected DATABASE or TABLE after 'DROP'."
-  # 3. print_ok "Database '...' dropped." / "Table '...' dropped."
-  todo sql_drop
+  local object=${TOKENS[1]:-}
+
+  case "${object^^}" in
+  DATABASE)
+    expect_end 2 || return 1
+    drop_db "${TOKENS[2]:-}" && print_ok "Database '${TOKENS[2]}' dropped."
+    ;;
+  TABLE)
+    expect_end 2 || return 1
+    drop_table "${TOKENS[2]:-}" && print_ok "Table '${TOKENS[2]}' dropped."
+    ;;
+  *)
+    fail "Expected DATABASE or TABLE after 'DROP'."
+    return 1
+    ;;
+  esac
 }
 
 # sql_use
 #   USE name
 sql_use() {
-  # TODO:
-  # 1. expect_end 1, then connect_db "${TOKENS[1]}".
-  # 2. print_ok "Connected to '...'." (the prompt then shows the database).
-  todo sql_use
+  expect_end 1 || return 1
+  connect_db "${TOKENS[1]:-}"
 }
 
 # sql_show
 #   SHOW DATABASES
 #   SHOW TABLES
 sql_show() {
-  # TODO:
-  # 1. expect_end 1.
-  # 2. DATABASES: mapfile -t names < <(list_dbs).
-  #    TABLES: mapfile -t names < <(list_tables) (it fails when not connected:
-  #    check with require_db first).
-  #    Anything else: fail "Expected DATABASES or TABLES after 'SHOW'."
-  # 3. print_grid "${names[@]}", or print_fail "No ... found." when empty.
-  todo sql_show
+  local object=${TOKENS[1]:-} what output
+  local -a names=()
+
+  # $(...) keeps the exit status, so a failure (e.g. not connected) stops here.
+  case "${object^^}" in
+  DATABASES)
+    expect_end 1 || return 1
+    what=database
+    output=$(list_dbs) || return 1
+    ;;
+  TABLES)
+    expect_end 1 || return 1
+    what=table
+    output=$(list_tables) || return 1
+    ;;
+  *)
+    fail "Expected DATABASES or TABLES after 'SHOW'."
+    return 1
+    ;;
+  esac
+
+  if [[ -z "$output" ]]; then
+    print_fail "No ${what}s found."
+  else
+    mapfile -t names <<<"$output"
+    printf "\n"
+    print_grid "${names[@]}"
+    printf '\n  %d %s(s).\n\n' "${#names[@]}" "$what"
+  fi
 }
 
 # sql_insert
@@ -183,14 +249,29 @@ sql_insert() {
 #   SELECT * FROM name
 #   SELECT * FROM name WHERE column = value
 sql_select() {
-  # TODO:
-  # 1. TOKENS[1] must be "*" (fail "Only SELECT * is supported."),
-  #    expect 2 FROM; the table is TOKENS[3].
-  # 2. Four tokens: output=$(select_rows "$table").
-  #    With WHERE: expect 4 WHERE, expect 6 "=", expect_end 7,
-  #    output=$(select_rows "$table" "${TOKENS[5]}" "${TOKENS[7]}").
-  # 3. show_rows "$output" (menus/db_menu.sh) draws the table.
-  todo sql_select
+  local table=${TOKENS[3]:-} output
+
+  if [[ "${TOKENS[1]:-}" != "*" ]]; then
+    fail "Only SELECT * is supported."
+    return 1
+  fi
+  expect 2 FROM || return 1
+
+  if ((${#TOKENS[@]} <= 4)); then
+    output=$(select_rows "$table") || return 1
+  else
+    # SELECT * FROM name WHERE column = value   (tokens 0 to 7)
+    expect 4 WHERE || return 1
+    expect 6 "=" || return 1
+    if ((${#TOKENS[@]} < 8)); then
+      fail "Expected a value after '='."
+      return 1
+    fi
+    expect_end 7 || return 1
+    output=$(select_rows "$table" "${TOKENS[5]}" "${TOKENS[7]}") || return 1
+  fi
+
+  show_rows "$output"
 }
 
 # sql_update
