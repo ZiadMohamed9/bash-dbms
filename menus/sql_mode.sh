@@ -15,8 +15,8 @@
 # handler by the first word, and each handler checks the tokens by position
 # and calls the engine, the same functions the menus use.
 #
-# TODO: sql_tokenize and the sql_* handlers are not written yet. Each says
-# what it must do; until it is written it calls `todo`.
+# TODO: the sql_* handlers still calling `todo` are not written yet. Each
+# says what it must do.
 #
 
 # todo FUNCTION
@@ -121,15 +121,53 @@ expect_end() {
 #   CREATE DATABASE name
 #   CREATE TABLE name ( col type , col type , ... )
 sql_create() {
-  # TODO:
-  # 1. DATABASE: expect_end 2, then create_db "${TOKENS[2]}";
-  #    print_ok "Database '...' created."
-  # 2. TABLE: TOKENS[2] is the name, expect 3 "(".
-  #    From index 4, read pairs: a column name, its type, then "," or ")".
-  #    Build specs like "id:int" in an array; stop at ")", then expect_end.
-  #    create_table "$table" "${specs[@]}"; print_ok "Table '...' created."
-  # 3. Anything else: fail "Expected DATABASE or TABLE after 'CREATE'."
-  todo sql_create
+  local object=${TOKENS[1]:-}
+
+  case "${object^^}" in
+  DATABASE)
+    expect_end 2 || return 1
+    create_db "${TOKENS[2]:-}" && print_ok "Database '${TOKENS[2]}' created."
+    ;;
+  TABLE)
+    local table=${TOKENS[2]:-} i=4 name type
+    local -a specs=()
+
+    if [[ -z "$table" || "$table" == "(" ]]; then
+      fail "Expected a table name after '${TOKENS[1]}'."
+      return 1
+    fi
+    expect 3 "(" || return 1
+
+    # Each column is "name type" or just "name", then "," or ")".
+    while true; do
+      name=${TOKENS[i]:-}
+      type=string
+      if [[ -z "$name" || "$name" == "," || "$name" == ")" ]]; then
+        fail "Expected a column name after '${TOKENS[i - 1]}'."
+        return 1
+      fi
+      i=$((i + 1))
+
+      # A type is there unless the column ends right after the name.
+      if [[ "${TOKENS[i]:-}" != "," && "${TOKENS[i]:-}" != ")" ]]; then
+        type=${TOKENS[i]:-}
+        i=$((i + 1))
+      fi
+      specs+=("$name:${type,,}")
+
+      [[ "${TOKENS[i]:-}" == ")" ]] && break
+      expect "$i" "," || return 1
+      i=$((i + 1))
+    done
+    expect_end "$i" || return 1
+
+    create_table "$table" "${specs[@]}" && print_ok "Table '$table' created."
+    ;;
+  *)
+    fail "Expected DATABASE or TABLE after 'CREATE'."
+    return 1
+    ;;
+  esac
 }
 
 # sql_drop
