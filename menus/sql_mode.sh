@@ -249,14 +249,29 @@ sql_insert() {
 #   SELECT * FROM name
 #   SELECT * FROM name WHERE column = value
 sql_select() {
-  # TODO:
-  # 1. TOKENS[1] must be "*" (fail "Only SELECT * is supported."),
-  #    expect 2 FROM; the table is TOKENS[3].
-  # 2. Four tokens: output=$(select_rows "$table").
-  #    With WHERE: expect 4 WHERE, expect 6 "=", expect_end 7,
-  #    output=$(select_rows "$table" "${TOKENS[5]}" "${TOKENS[7]}").
-  # 3. show_rows "$output" (menus/db_menu.sh) draws the table.
-  todo sql_select
+  local table=${TOKENS[3]:-} output
+
+  if [[ "${TOKENS[1]:-}" != "*" ]]; then
+    fail "Only SELECT * is supported."
+    return 1
+  fi
+  expect 2 FROM || return 1
+
+  if ((${#TOKENS[@]} <= 4)); then
+    output=$(select_rows "$table") || return 1
+  else
+    # SELECT * FROM name WHERE column = value   (tokens 0 to 7)
+    expect 4 WHERE || return 1
+    expect 6 "=" || return 1
+    if ((${#TOKENS[@]} < 8)); then
+      fail "Expected a value after '='."
+      return 1
+    fi
+    expect_end 7 || return 1
+    output=$(select_rows "$table" "${TOKENS[5]}" "${TOKENS[7]}") || return 1
+  fi
+
+  show_rows "$output"
 }
 
 # sql_update
